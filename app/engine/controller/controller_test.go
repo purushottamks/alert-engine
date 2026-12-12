@@ -25,11 +25,8 @@ func TestAuthorization(t *testing.T) {
 		{"secret", "Bearer secret", http.StatusOK},
 		{"secret", "Bearer other", http.StatusUnauthorized},
 		{"secret", "", http.StatusUnauthorized},
-		{"", "Bearer ", http.StatusUnauthorized},
-		{"", "Bearer x", http.StatusUnauthorized},
-		{AnyToken, "Bearer whatever", http.StatusOK},
-		{AnyToken, "Bearer ", http.StatusUnauthorized},
-		{AnyToken, "", http.StatusUnauthorized},
+		{"", "", http.StatusOK},
+		{"", "Bearer anything", http.StatusOK},
 	} {
 		router := gin.New()
 		New(accept{}, tc.configured).Register(router)

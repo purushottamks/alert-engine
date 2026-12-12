@@ -51,7 +51,8 @@
     "/eval/ticks": {
       "post": {
         "summary": "Feed test ticks for symbols starting with EVAL:, all or nothing",
-        "security": [{"bearer": []}],
+        "description": "Public unless the server is configured with a token.",
+        "security": [{}, {"bearer": []}],
         "requestBody": {"required": true, "content": {"application/json": {"example": {"ticks": [{"symbol": "EVAL:A", "price": 1.0849, "timestamp": "2026-12-12T15:00:00.120Z"}]}}}},
         "responses": {
           "200": {"description": "Every tick was checked and its alerts are saved", "content": {"application/json": {"example": {"accepted": 1}}}},
