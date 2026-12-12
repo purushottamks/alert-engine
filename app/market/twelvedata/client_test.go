@@ -10,8 +10,10 @@ func TestLimiterSpendsPerCalendarMinute(t *testing.T) {
 	l := NewLimiter(2)
 	l.now = func() time.Time { return now }
 
-	if l.reserve() != 0 || l.reserve() != 0 {
-		t.Fatal("the budget was not available")
+	for range 2 {
+		if l.reserve() != 0 {
+			t.Fatal("the budget was not available")
+		}
 	}
 	if wait := l.reserve(); wait <= 29*time.Second || wait > 31*time.Second {
 		t.Fatalf("wait %v, want the rest of the minute", wait)
