@@ -107,7 +107,7 @@
           {"type": "object", "required": ["price"], "properties": {"price": {"type": "object", "maxProperties": 0}}},
           {"type": "object", "required": ["indicator"], "properties": {"indicator": {
             "type": "object", "required": ["name", "interval"],
-            "description": "sma, ema, rsi, macd, bbands and roc work on every interval. Other provider indicators work with 1day only. macd output: macd, macd_signal, macd_hist. bbands output: middle_band, upper_band, lower_band.",
+            "description": "sma, ema, rsi, macd, bbands and roc work on every interval. Other provider indicators work with 1day only. macd output: macd, macd_signal, macd_hist. bbands output: upper_band (default), middle_band, lower_band.",
             "properties": {
               "name": {"type": "string"},
               "interval": {"type": "string", "enum": ["1min", "5min", "15min", "30min", "1h", "1day"]},

@@ -20,14 +20,16 @@ type Repository struct{ db *sql.DB }
 // New returns a repository on db.
 func New(db *sql.DB) *Repository { return &Repository{db: db} }
 
-// Since returns a user's alerts detected at or after since, oldest first.
+// Since returns a user's alerts detected at or after since, oldest first. Past
+// maxAlerts the oldest are left out, so new alerts are always listed.
 func (r *Repository) Since(ctx context.Context, userID string, since time.Time) ([]alert.Alert, error) {
 	var from int64
 	if !since.IsZero() {
 		from = since.UnixNano()
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id, rule_id, symbol, triggered_at, detected_at, vals FROM alerts
-		WHERE user_id = ? AND detected_at >= ? ORDER BY detected_at, id LIMIT ?`, userID, from, maxAlerts)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, rule_id, symbol, triggered_at, detected_at, vals FROM (
+			SELECT * FROM alerts WHERE user_id = ? AND detected_at >= ? ORDER BY detected_at DESC, id DESC LIMIT ?
+		) ORDER BY detected_at, id`, userID, from, maxAlerts)
 	if err != nil {
 		return nil, fmt.Errorf("list alerts: %w", err)
 	}

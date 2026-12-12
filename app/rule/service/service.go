@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 
@@ -43,13 +44,15 @@ type Service struct {
 	// Created is called after a rule was added.
 	Created func(*rule.Rule)
 
-	mu    sync.RWMutex
-	rules map[int64]*rule.Rule
+	mu     sync.RWMutex
+	rules  map[int64]*rule.Rule
+	byUser map[string]map[int64]*rule.Rule
 }
 
 // New returns a service; call Restore before serving.
 func New(store Store, watcher Watcher) *Service {
-	return &Service{store: store, watcher: watcher, rules: map[int64]*rule.Rule{}, Created: func(*rule.Rule) {}}
+	return &Service{store: store, watcher: watcher, rules: map[int64]*rule.Rule{},
+		byUser: map[string]map[int64]*rule.Rule{}, Created: func(*rule.Rule) {}}
 }
 
 // Restore loads the stored rules and starts watching them.
@@ -78,6 +81,10 @@ func (s *Service) put(r *rule.Rule) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rules[r.ID] = r
+	if s.byUser[r.UserID] == nil {
+		s.byUser[r.UserID] = map[int64]*rule.Rule{}
+	}
+	s.byUser[r.UserID][r.ID] = r
 }
 
 // Create validates, stores and starts watching a rule.
@@ -113,7 +120,9 @@ func (s *Service) Get(userID string, id int64) (*rule.Rule, error) {
 
 // List returns the rules of a user, oldest first.
 func (s *Service) List(userID string) []*rule.Rule {
-	return s.filter(func(r *rule.Rule) bool { return r.UserID == userID })
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return byID(slices.Collect(maps.Values(s.byUser[userID])))
 }
 
 // Daily returns the rules driven by daily data.
@@ -130,8 +139,12 @@ func (s *Service) filter(keep func(*rule.Rule) bool) []*rule.Rule {
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b *rule.Rule) int { return cmp.Compare(a.ID, b.ID) })
-	return out
+	return byID(out)
+}
+
+func byID(rules []*rule.Rule) []*rule.Rule {
+	slices.SortFunc(rules, func(a, b *rule.Rule) int { return cmp.Compare(a.ID, b.ID) })
+	return rules
 }
 
 // News returns the rules about press releases.
@@ -152,5 +165,9 @@ func (s *Service) Delete(ctx context.Context, userID string, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.rules, id)
+	delete(s.byUser[userID], id)
+	if len(s.byUser[userID]) == 0 {
+		delete(s.byUser, userID)
+	}
 	return nil
 }

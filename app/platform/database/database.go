@@ -56,13 +56,30 @@ CREATE TABLE IF NOT EXISTS candles (
 ) WITHOUT ROWID;
 `
 
-// Open opens the database and applies the schema.
+// readers is how many queries may run beside the writer.
+const readers = 4
+
+func dsn(path string) string {
+	return "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
+}
+
+// OpenReader opens a read-only pool on a database that Open has created. In WAL
+// mode its queries do not wait for the writer, so listing never stalls ticks.
+func OpenReader(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", dsn(path)+"&_pragma=query_only(1)")
+	if err != nil {
+		return nil, fmt.Errorf("open reader: %w", err)
+	}
+	db.SetMaxOpenConns(readers)
+	return db, nil
+}
+
+// Open opens the database for writing and applies the schema.
 //
 // WAL with synchronous=NORMAL keeps committed transactions across a killed
 // process without an fsync per commit; only a power loss could lose them.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

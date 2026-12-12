@@ -24,10 +24,11 @@ import (
 
 const (
 	dailyOutputSize    = "1000"
-	intradayOutputSize = "500"
+	intradayOutputSize = "1000"
 	candleTTL          = 30 * time.Minute
 	fieldTTL           = 6 * time.Hour
 	errorTTL           = time.Hour
+	sweepEvery         = 10 * time.Minute
 	newsTTL            = 4 * time.Minute
 	newsOutputSize     = "10"
 )
@@ -57,6 +58,7 @@ type Service struct {
 
 	mu    sync.Mutex
 	cache map[string]entry
+	swept time.Time
 }
 
 // New returns a service on top of fetcher.
@@ -82,6 +84,7 @@ func cached[T any](s *Service, key string, ttl time.Duration, load func() (T, er
 			}
 			s.mu.Lock()
 			s.cache[key] = fresh
+			s.sweep()
 			s.mu.Unlock()
 			return fresh, nil
 		})
@@ -89,6 +92,17 @@ func cached[T any](s *Service, key string, ttl time.Duration, load func() (T, er
 	}
 	v, _ := e.value.(T)
 	return v, e.err
+}
+
+// sweep drops expired entries now and then, so symbols nobody asks about any
+// more do not stay in memory. The caller holds s.mu.
+func (s *Service) sweep() {
+	now := s.now()
+	if now.Sub(s.swept) < sweepEvery {
+		return
+	}
+	s.swept = now
+	maps.DeleteFunc(s.cache, func(_ string, e entry) bool { return !now.Before(e.expires) })
 }
 
 // expiry never lets an entry outlive the UTC day, when a new candle closes.

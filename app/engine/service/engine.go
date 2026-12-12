@@ -4,6 +4,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -13,26 +14,38 @@ import (
 	"time"
 
 	"alertengine/app/alert"
-	"alertengine/app/engine/repository"
 	"alertengine/app/market/indicator"
+	"alertengine/app/record"
 	"alertengine/app/rule"
 	"alertengine/app/rule/condition"
 )
 
 // Store persists the engine state.
 type Store interface {
-	Commit(ctx context.Context, c *repository.Changes) error
-	LastTick(ctx context.Context, symbol string) (repository.Tick, bool, error)
-	Candles(ctx context.Context, symbol, interval string, limit int) ([]repository.Candle, error)
-	States(ctx context.Context, symbol string) (map[int64]repository.RuleState, error)
-	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
+	Commit(ctx context.Context, c *record.Changes) error
+	LastTick(ctx context.Context, symbol string) (record.Tick, bool, error)
+	Candles(ctx context.Context, symbol, interval string, limit int) ([]record.Candle, error)
+	States(ctx context.Context, symbol string) (map[int64]record.RuleState, error)
+	State(ctx context.Context, ruleID int64, symbol string) (record.RuleState, bool, error)
 }
 
 // Tick is one price observation.
 type Tick struct {
 	Symbol string
 	Price  float64
-	At     time.Time
+	// At is the moment of the price: an eval tick's timestamp, or the moment a
+	// live event arrived. It becomes the alert's triggered_at.
+	At time.Time
+	// Minute is the minute a live price belongs to, which decides its candle.
+	// Zero means At.
+	Minute time.Time
+}
+
+func (t Tick) candleTime() time.Time {
+	if t.Minute.IsZero() {
+		return t.At
+	}
+	return t.Minute
 }
 
 // OrderError reports a tick older than the previous one of its symbol.
@@ -60,8 +73,9 @@ type symbol struct {
 	mu     sync.Mutex
 	name   string
 	loaded bool
-	last   repository.Tick
+	last   record.Tick
 	seen   bool
+	minute time.Time // the latest minute a price belonged to
 	series map[string]*series
 	rules  []*binding // ordered by rule ID
 	dirty  bool       // last tick or open candles not yet persisted
@@ -138,9 +152,12 @@ func (e *Engine) load(ctx context.Context, s *symbol) error {
 			return err
 		}
 		sr := newSeries(length, rule.IsEval(s.name))
-		for _, k := range candles {
+		for i, k := range candles {
 			c := Candle{Start: k.Start, Close: k.Close}
-			if seen && k.Start == sr.bucket(last.At) {
+			// A live price can arrive just after the minute it belongs to, so
+			// the newest candle may start one bucket before the arrival.
+			late := i == len(candles)-1 && !rule.IsEval(s.name) && k.Start == sr.bucket(last.At.Add(-time.Minute))
+			if seen && (late || k.Start == sr.bucket(last.At)) {
 				sr.open, sr.hasOpen = c, true
 			} else {
 				sr.push(c)
@@ -153,6 +170,7 @@ func (e *Engine) load(ctx context.Context, s *symbol) error {
 		return err
 	}
 	s.last, s.seen, s.series, s.dirty, s.loaded = last, seen, restored, false, true
+	s.minute = last.At.Truncate(time.Minute)
 	for _, b := range s.rules {
 		s.attach(b, states[b.rule.ID])
 	}
@@ -161,7 +179,7 @@ func (e *Engine) load(ctx context.Context, s *symbol) error {
 
 // attach restores the state of a binding and records the current values as its
 // previous observation.
-func (s *symbol) attach(b *binding, st repository.RuleState) {
+func (s *symbol) attach(b *binding, st record.RuleState) {
 	for _, spec := range b.rule.Compiled.Needs().Indicators {
 		if sr := s.series[spec.Interval]; sr != nil {
 			sr.track(spec)
@@ -252,7 +270,7 @@ func (e *Engine) Apply(ctx context.Context, ticks []Tick) error {
 		latest[t.Symbol] = t.At
 	}
 
-	changes := &repository.Changes{}
+	changes := &record.Changes{}
 	for _, t := range ticks {
 		e.process(locked[t.Symbol], t, changes)
 	}
@@ -262,8 +280,8 @@ func (e *Engine) Apply(ctx context.Context, ticks []Tick) error {
 	return e.commit(ctx, changes, slices.Collect(maps.Values(locked)))
 }
 
-// ApplyLive processes one tick from the live feed. A tick older than the
-// previous one is dropped. Price and open candles are persisted by Flush, so
+// ApplyLive processes one tick from the live feed. An event for an older minute
+// corrects the close of that candle and is not evaluated as a new price. Price and open candles are persisted by Flush, so
 // only alerts, state changes and closed candles cost a write here.
 func (e *Engine) ApplyLive(ctx context.Context, t Tick) error {
 	s := e.symbol(t.Symbol)
@@ -272,11 +290,15 @@ func (e *Engine) ApplyLive(ctx context.Context, t Tick) error {
 	if err := e.load(ctx, s); err != nil {
 		return err
 	}
-	if s.seen && t.At.Before(s.last.At) {
+	changes := &record.Changes{}
+	switch {
+	case s.seen && t.candleTime().Truncate(time.Minute).Before(s.minute):
+		s.correct(t, changes)
+	case s.seen && t.At.Before(s.last.At):
 		return nil
+	default:
+		e.process(s, t, changes)
 	}
-	changes := &repository.Changes{}
-	e.process(s, t, changes)
 	if changes.Empty() {
 		return nil
 	}
@@ -285,13 +307,14 @@ func (e *Engine) ApplyLive(ctx context.Context, t Tick) error {
 }
 
 // process advances one symbol by one tick and collects what changed.
-func (e *Engine) process(s *symbol, t Tick, changes *repository.Changes) {
-	s.last = repository.Tick{Symbol: s.name, At: t.At, Price: t.Price}
+func (e *Engine) process(s *symbol, t Tick, changes *record.Changes) {
+	s.last = record.Tick{Symbol: s.name, At: t.At, Price: t.Price}
 	s.seen, s.dirty = true, true
+	s.minute = t.candleTime().Truncate(time.Minute)
 	for interval, sr := range s.series {
-		if c, closed := sr.add(t.At, t.Price); closed {
+		if c, closed := sr.add(t.candleTime(), t.Price); closed {
 			changes.Candles = append(changes.Candles,
-				repository.Candle{Symbol: s.name, Interval: interval, Start: c.Start, Close: c.Close})
+				record.Candle{Symbol: s.name, Interval: interval, Start: c.Start, Close: c.Close})
 		}
 	}
 	for _, b := range s.rules {
@@ -305,15 +328,29 @@ func (e *Engine) process(s *symbol, t Tick, changes *repository.Changes) {
 			})
 		}
 		if fired || wasActive != b.state.Active {
-			changes.States = append(changes.States, repository.RuleState{
+			changes.States = append(changes.States, record.RuleState{
 				RuleID: b.rule.ID, Symbol: s.name, Active: b.state.Active, Seq: b.seq,
 			})
 		}
 	}
 }
 
+// correct applies a late price to the closed candles it was the close of, and
+// makes the corrected indicator values the ones crossings compare against.
+func (s *symbol) correct(t Tick, changes *record.Changes) {
+	for interval, sr := range s.series {
+		if c, ok := sr.correct(t.candleTime(), t.Price); ok {
+			changes.Candles = append(changes.Candles,
+				record.Candle{Symbol: s.name, Interval: interval, Start: c.Start, Close: c.Close})
+		}
+	}
+	for _, b := range s.rules {
+		b.rule.Compiled.Prime(s, &b.state)
+	}
+}
+
 // snapshot adds the latest price and open candles of s to changes.
-func (s *symbol) snapshot(changes *repository.Changes) {
+func (s *symbol) snapshot(changes *record.Changes) {
 	if !s.seen {
 		return
 	}
@@ -321,14 +358,14 @@ func (s *symbol) snapshot(changes *repository.Changes) {
 	for interval, sr := range s.series {
 		if sr.hasOpen {
 			changes.Candles = append(changes.Candles,
-				repository.Candle{Symbol: s.name, Interval: interval, Start: sr.open.Start, Close: sr.open.Close})
+				record.Candle{Symbol: s.name, Interval: interval, Start: sr.open.Start, Close: sr.open.Close})
 		}
 	}
 }
 
 // commit persists changes. On failure the affected symbols are dropped from
 // memory and reloaded from the store, so memory never runs ahead of disk.
-func (e *Engine) commit(ctx context.Context, changes *repository.Changes, affected []*symbol) error {
+func (e *Engine) commit(ctx context.Context, changes *record.Changes, affected []*symbol) error {
 	if err := e.store.Commit(context.WithoutCancel(ctx), changes); err != nil {
 		for _, s := range affected {
 			s.loaded = false
@@ -341,14 +378,25 @@ func (e *Engine) commit(ctx context.Context, changes *repository.Changes, affect
 	return nil
 }
 
-// Flush persists the latest price and open candles of the symbols that changed,
-// in one transaction.
+// flushChunk bounds how many symbols one flush transaction holds locked, so
+// ticks never wait for the whole market to be written.
+const flushChunk = 50
+
+// Flush persists the latest price and open candles of the symbols that changed.
 func (e *Engine) Flush(ctx context.Context) error {
 	// Locked in name order, like Apply, so the two cannot deadlock.
 	symbols := e.all()
 	slices.SortFunc(symbols, func(a, b *symbol) int { return strings.Compare(a.name, b.name) })
+	for chunk := range slices.Chunk(symbols, flushChunk) {
+		if err := e.flush(ctx, chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-	changes := &repository.Changes{}
+func (e *Engine) flush(ctx context.Context, symbols []*symbol) error {
+	changes := &record.Changes{}
 	var dirty []*symbol
 	defer func() {
 		for _, s := range dirty {
@@ -370,16 +418,33 @@ func (e *Engine) Flush(ctx context.Context) error {
 	return e.commit(ctx, changes, dirty)
 }
 
-// LiveSymbols lists the symbols the WebSocket feed must deliver.
+// LiveSymbols lists the symbols the WebSocket feed must deliver, those with the
+// most rules first, so a subscription limit drops the least watched.
 func (e *Engine) LiveSymbols() []string {
-	var out []string
+	watched := map[string]int{}
 	for _, s := range e.all() {
 		s.mu.Lock()
 		if len(s.rules) > 0 && !rule.IsEval(s.name) {
-			out = append(out, s.name)
+			watched[s.name] = len(s.rules)
 		}
 		s.mu.Unlock()
 	}
-	slices.Sort(out)
-	return out
+	return slices.SortedFunc(maps.Keys(watched), func(a, b string) int {
+		return cmp.Or(cmp.Compare(watched[b], watched[a]), strings.Compare(a, b))
+	})
+}
+
+// Refill marks the history of live symbols as incomplete, after the feed was
+// away. Their indicators are unknown until the missed candles are fetched.
+func (e *Engine) Refill() {
+	for _, s := range e.all() {
+		if rule.IsEval(s.name) {
+			continue
+		}
+		s.mu.Lock()
+		for _, sr := range s.series {
+			sr.ready = false
+		}
+		s.mu.Unlock()
+	}
 }

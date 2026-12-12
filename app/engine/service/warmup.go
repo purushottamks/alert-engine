@@ -5,7 +5,7 @@ import (
 	"context"
 	"slices"
 
-	"alertengine/app/engine/repository"
+	"alertengine/app/record"
 )
 
 // Series identifies a candle series that waits for its history.
@@ -64,7 +64,7 @@ func (e *Engine) Backfill(ctx context.Context, id Series, closed []Candle, formi
 		}
 	}
 
-	changes := &repository.Changes{}
+	changes := &record.Changes{}
 	sr.closed = sr.closed[:0]
 	for start, value := range merged {
 		if sr.hasOpen && start >= sr.open.Start {
@@ -76,7 +76,7 @@ func (e *Engine) Backfill(ctx context.Context, id Series, closed []Candle, formi
 	sr.closed = sr.closed[max(0, len(sr.closed)-maxCandles):]
 	for _, c := range sr.closed {
 		changes.Candles = append(changes.Candles,
-			repository.Candle{Symbol: id.Symbol, Interval: id.Interval, Start: c.Start, Close: c.Close})
+			record.Candle{Symbol: id.Symbol, Interval: id.Interval, Start: c.Start, Close: c.Close})
 	}
 	sr.ready = true
 	sr.rebuild()

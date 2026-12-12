@@ -31,11 +31,11 @@ import (
 	"alertengine/app/platform/config"
 	"alertengine/app/platform/database"
 	"alertengine/app/platform/httpx"
-	"alertengine/app/platform/schedule"
 	"alertengine/app/rule"
 	rulecontroller "alertengine/app/rule/controller"
 	rulerepository "alertengine/app/rule/repository"
 	ruleservice "alertengine/app/rule/service"
+	"alertengine/app/schedule"
 	"alertengine/app/web"
 )
 
@@ -67,6 +67,17 @@ func serve(ctx context.Context, settings config.Config) error {
 		}
 	}()
 
+	reader, err := database.OpenReader(settings.DBPath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := reader.Close(); err != nil {
+			slog.Error("close database reader", "error", err)
+		}
+	}()
+	alerts := alertrepository.New(reader)
+
 	state := enginerepository.New(db)
 	engine := engineservice.New(state)
 	rules := ruleservice.New(rulerepository.New(db), engine)
@@ -88,14 +99,14 @@ func serve(ctx context.Context, settings config.Config) error {
 
 	router := httpx.NewRouter()
 	rulecontroller.New(rules).Register(router)
-	alertcontroller.New(alertrepository.New(db)).Register(router)
+	alertcontroller.New(alerts).Register(router)
 	dailycontroller.New(rules, daily).Register(router)
 	enginecontroller.New(engine, settings.EvalToken).Register(router)
 	web.Register(router)
 	if settings.AzureEndpoint != "" && settings.AzureDeployment != "" && settings.AzureKey != "" {
 		model := openai.New(settings.AzureEndpoint, settings.AzureDeployment, settings.AzureKey)
 		assistantcontroller.New(assistantservice.New(model, assistantservice.Platform{
-			Rules: rules, Alerts: alertrepository.New(db), Backtester: daily, Prices: market,
+			Rules: rules, Alerts: alerts, Backtester: daily, Prices: market,
 		})).Register(router)
 	}
 

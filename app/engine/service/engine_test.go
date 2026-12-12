@@ -188,3 +188,44 @@ func TestBatchingAndRestartsDoNotChangeAlerts(t *testing.T) {
 		}
 	}
 }
+
+func TestIndicatorCrossingFiresOnlyOnTheClosingTick(t *testing.T) {
+	h := newHarness(t, `{"left":{"indicator":{"name":"sma","interval":"1min","time_period":1}},"op":"crosses_above","right":{"value":10}}`)
+	h.feed(tick(0, 9), tick(60, 12)) // closes 9
+	h.expect(1)
+	h.feed(tick(61, 13), tick(120, 14)) // closes 13: the crossing
+	h.feed(tick(121, 14), tick(180, 15))
+	h.expect(1, 120)
+}
+
+func TestLiveAlertsUseArrivalTimeAndOldMinutesCorrectCandles(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	r, err := rule.New("u", "live", []string{"X/USD"},
+		json.RawMessage(`{"left":{"indicator":{"name":"sma","interval":"1min","time_period":1}},"op":"gt","right":{"value":100}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ID = 1
+	if err := h.engine.AddRule(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.engine.Backfill(ctx, service.Series{Symbol: "X/USD", Interval: "1min"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	live := func(arrival, minute int, price float64) {
+		t.Helper()
+		err := h.engine.ApplyLive(ctx, service.Tick{Symbol: "X/USD", Price: price,
+			At: base.Add(time.Duration(arrival) * time.Second), Minute: base.Add(time.Duration(minute) * time.Second)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	live(1, 0, 10)
+	live(61, 60, 10) // closes minute 0 at 10
+	live(62, 0, 200) // corrects it to 200; not a new price
+	h.expect(1)
+	live(63, 60, 10)
+	h.expect(1, 63)
+}

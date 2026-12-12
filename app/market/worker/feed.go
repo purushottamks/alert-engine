@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,12 +27,15 @@ const (
 	lanes        = 8
 	laneBuffer   = 1024
 	subscribeMax = 100 // symbols per subscribe message
+	gapLimit     = time.Minute
 )
 
 // Sink receives live ticks and says which symbols it needs.
 type Sink interface {
 	LiveSymbols() []string
 	ApplyLive(ctx context.Context, t engine.Tick) error
+	// Refill is called when the feed was away long enough to miss candles.
+	Refill()
 }
 
 // Feed keeps one WebSocket connection subscribed to the needed symbols.
@@ -40,6 +44,12 @@ type Feed struct {
 	limit int
 	sink  Sink
 	seed  maphash.Seed
+
+	lost time.Time // when the last connection ended; used by Run's goroutine only
+
+	mu       sync.Mutex
+	rejected map[string]bool // refused on this connection, so they take no slot
+	dropped  int             // symbols over the limit at the last check
 }
 
 // NewFeed returns a feed that subscribes to at most limit symbols.
@@ -68,6 +78,9 @@ func (f *Feed) Run(ctx context.Context) {
 		err := f.session(ctx, queues[:])
 		if ctx.Err() != nil {
 			return
+		}
+		if f.lost.IsZero() || time.Since(started) > heartbeat {
+			f.lost = time.Now()
 		}
 		if time.Since(started) > time.Minute {
 			backoff = time.Second
@@ -121,6 +134,12 @@ func (f *Feed) session(ctx context.Context, queues []chan engine.Tick) error {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(1 << 20)
 	slog.Info("feed connected")
+	if !f.lost.IsZero() && time.Since(f.lost) > gapLimit {
+		f.sink.Refill()
+	}
+	f.mu.Lock()
+	f.rejected = map[string]bool{}
+	f.mu.Unlock()
 
 	writeErr := make(chan error, 1)
 	go func() {
@@ -140,7 +159,9 @@ func (f *Feed) session(ctx context.Context, queues []chan engine.Tick) error {
 		switch {
 		case e.Event == "price" && e.Price > 0 && e.Timestamp > 0:
 			sec, frac := math.Modf(e.Timestamp)
-			t := engine.Tick{Symbol: e.Symbol, Price: e.Price, At: time.Unix(int64(sec), int64(frac*1e9)).UTC()}
+			// The provider's timestamp is the minute the price belongs to; the
+			// moment of the price is when the event arrives.
+			t := engine.Tick{Symbol: e.Symbol, Price: e.Price, At: time.Now().UTC(), Minute: time.Unix(int64(sec), int64(frac*1e9)).UTC()}
 			select {
 			case queues[maphash.String(f.seed, t.Symbol)%uint64(len(queues))] <- t:
 			case <-ctx.Done():
@@ -148,6 +169,9 @@ func (f *Feed) session(ctx context.Context, queues []chan engine.Tick) error {
 			}
 		case e.Event == "subscribe-status" && len(e.Fails) > 0:
 			for _, failed := range e.Fails {
+				f.mu.Lock()
+				f.rejected[failed.Symbol] = true
+				f.mu.Unlock()
 				slog.Warn("symbol not available on the feed", "symbol", failed.Symbol)
 			}
 		}
@@ -178,10 +202,7 @@ func (f *Feed) maintain(ctx context.Context, conn *websocket.Conn) error {
 }
 
 func (f *Feed) resubscribe(ctx context.Context, conn *websocket.Conn, subscribed map[string]bool) error {
-	wanted := f.sink.LiveSymbols()
-	if len(wanted) > f.limit {
-		wanted = wanted[:f.limit]
-	}
+	wanted := f.wanted()
 	keep := make(map[string]bool, len(wanted))
 	var added, removed []string
 	for _, s := range wanted {
@@ -213,6 +234,23 @@ func (f *Feed) resubscribe(ctx context.Context, conn *websocket.Conn, subscribed
 		}
 	}
 	return nil
+}
+
+// wanted is what to subscribe: the live symbols that were not refused, up to
+// the limit.
+func (f *Feed) wanted() []string {
+	symbols := f.sink.LiveSymbols()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	symbols = slices.DeleteFunc(symbols, func(s string) bool { return f.rejected[s] })
+	over := max(len(symbols)-f.limit, 0)
+	if over != f.dropped {
+		f.dropped = over
+		if over > 0 {
+			slog.Warn("over the feed's symbol limit, least watched symbols are not streamed", "limit", f.limit, "not_streamed", over)
+		}
+	}
+	return symbols[:len(symbols)-over]
 }
 
 func sleep(ctx context.Context, d time.Duration) {

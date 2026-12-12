@@ -37,9 +37,22 @@ UI at `/`, product overview at `/about.html`, API description at `/openapi.json`
 
 ## Measurements
 
-`go test -v -run TestLoad ./app/engine/service` on the production server (2 vCPU): 5,000 rules of 300 users on 500 symbols, 114,000 ticks/s, p50 1.4 us, p99 95 us, max 30 ms per tick, 6 MB heap. This times the engine in memory on ticks where no rule fires, so no alert is written.
+`go test -v -run TestLoad ./app/engine/service` on the production server (2 vCPU): 5,000 rules of 300 users on 500 symbols, about 100,000 ticks/s when no rule fires (p50 1.4 us, p99 97 us, max 38 ms, 6 MB heap). `TestLoadFiring`, where every second tick of a symbol fires all its 10 rules, writes about 9,000 alerts/s (1,800 ticks/s, p99 15 ms, max 67 ms).
 
-The live feed stamps prices with the start of the minute, and `triggered_at` is that stamp. So `detected_at - triggered_at` on live data shows up to 60 s that is not engine delay.
+The live feed stamps each price with the minute it belongs to, which decides its candle. `triggered_at` is the moment the event arrived, so `detected_at - triggered_at` is the engine's own delay. An event for an older minute corrects that candle's close and is not treated as a new price. After the feed has been away for more than a minute, candles are fetched again.
+
+`EVAL:` symbols behave like real ones: a candle exists only if a tick fell in it, and until an indicator has enough candles no comparison with it fires.
+
+## Mixing data kinds
+
+A rule that mixes intraday intervals with `1day` indicators or `field` is rejected with `400` and a reason: the two are evaluated on different clocks. `price` can be combined with either.
+
+`python3 deploy/stress.py ./alertengine` drives a separate copy over HTTP. On the same 2 vCPU server, with 10,000 rules of 300 users on 500 symbols:
+
+- creating rules: about 2,000 requests/s, p99 40 ms;
+- eval batches of 100 ticks: p99 13 ms when nothing fires, p99 125 ms when each tick fires 20 rules (about 2,000 alerts per request);
+- listing rules 2,600 requests/s (p99 20 ms), listing alerts 1,700 requests/s (p99 31 ms);
+- 52 MB memory, and 0.5 s to restart after `kill -9`.
 
 ## News alerts
 

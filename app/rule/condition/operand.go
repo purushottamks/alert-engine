@@ -235,6 +235,9 @@ func remoteSpec(spec *indicator.Spec, params map[string]any, path string) error 
 		switch key {
 		case "name", "interval":
 		case "output":
+			if known := indicator.Outputs(spec.Name); known != nil && !slices.Contains(known, text) {
+				return fmt.Errorf("%s.output: must be one of %s", path, strings.Join(known, ", "))
+			}
 			spec.Output = text
 		case "apikey", "symbol", "outputsize", "order", "start_date", "end_date", "date", "format", "timezone":
 			return fmt.Errorf("%s.%s: is set by the engine and cannot be given in a rule", path, key)

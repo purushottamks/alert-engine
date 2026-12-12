@@ -1,6 +1,8 @@
 package service
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
 	"alertengine/app/market/indicator"
@@ -58,6 +60,22 @@ func (s *series) add(at time.Time, price float64) (Candle, bool) {
 	}
 	s.open, s.hasOpen = Candle{Start: start, Close: price}, true
 	return done, closed
+}
+
+// correct replaces the close of a finished candle with a late price of its last
+// minute; earlier minutes of a longer candle do not decide its close.
+func (s *series) correct(at time.Time, price float64) (Candle, bool) {
+	start := s.bucket(at)
+	if at.Truncate(time.Minute).Unix() != start+s.length-60 && s.length > 60 {
+		return Candle{}, false
+	}
+	i, found := slices.BinarySearchFunc(s.closed, start, func(c Candle, t int64) int { return cmp.Compare(c.Start, t) })
+	if !found {
+		return Candle{}, false
+	}
+	s.closed[i].Close = price
+	s.rebuild()
+	return s.closed[i], true
 }
 
 func (s *series) push(c Candle) {

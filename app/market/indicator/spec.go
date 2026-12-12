@@ -34,7 +34,7 @@ var local = map[string][]string{
 	"rsi":    {"rsi"},
 	"roc":    {"roc"},
 	"macd":   {"macd", "macd_signal", "macd_hist"},
-	"bbands": {"middle_band", "upper_band", "lower_band"},
+	"bbands": {"upper_band", "middle_band", "lower_band"},
 }
 
 // IsLocal reports whether the engine computes the named indicator itself.

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"alertengine/app/alert"
-	"alertengine/app/engine/repository"
 	market "alertengine/app/market/service"
 	"alertengine/app/market/twelvedata"
+	"alertengine/app/record"
 	"alertengine/app/rule"
 	"alertengine/app/rule/condition"
 )
@@ -22,8 +22,8 @@ type Market interface {
 
 // Store keeps the state of news rules.
 type Store interface {
-	Commit(ctx context.Context, c *repository.Changes) error
-	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
+	Commit(ctx context.Context, c *record.Changes) error
+	State(ctx context.Context, ruleID int64, symbol string) (record.RuleState, bool, error)
 }
 
 // Service evaluates news rules.
@@ -60,12 +60,12 @@ func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) err
 		if newest == 0 {
 			newest = s.now().Unix()
 		}
-		return s.store.Commit(ctx, &repository.Changes{States: []repository.RuleState{
+		return s.store.Commit(ctx, &record.Changes{States: []record.RuleState{
 			{RuleID: r.ID, Symbol: symbol, Cursor: newest},
 		}})
 	}
 	filter := r.Compiled.Needs().News
-	changes := &repository.Changes{}
+	changes := &record.Changes{}
 	for _, item := range items {
 		if item.Time.Unix() <= saved.Cursor || !filter.Matches(item.Title, item.Body) {
 			continue

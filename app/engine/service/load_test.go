@@ -71,3 +71,58 @@ func TestLoad(t *testing.T) {
 		rules, symbols, ticks/total.Seconds(), took[ticks/2], took[ticks*99/100], took[ticks-1], memory.HeapAlloc>>20)
 	runtime.KeepAlive(engine)
 }
+
+// TestLoadFiring is the expensive case: every tick flips the rules of its
+// symbol, so half of the ticks write an alert for each of them.
+func TestLoadFiring(t *testing.T) {
+	if testing.Short() {
+		t.Skip("load test")
+	}
+	const symbols, rules, ticks = 500, 5000, 10000
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "firing.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	engine := service.New(repository.New(db))
+
+	name := func(i int) string { return fmt.Sprintf("SYM%03d/USD", i%symbols) }
+	for i := range rules {
+		r, err := rule.New(fmt.Sprintf("user%d", i%300), "load", []string{name(i)},
+			json.RawMessage(`{"left":{"price":{}},"op":"gt","right":{"value":100}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ID = int64(i + 1)
+		if err := engine.AddRule(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	took := make([]time.Duration, ticks)
+	start := time.Now()
+	for i := range ticks {
+		price := 90.0
+		if (i/symbols)%2 == 1 {
+			price = 110
+		}
+		began := time.Now()
+		tick := service.Tick{Symbol: name(i), Price: price, At: base.Add(time.Duration(i) * 5 * time.Millisecond)}
+		if err := engine.ApplyLive(ctx, tick); err != nil {
+			t.Fatal(err)
+		}
+		took[i] = time.Since(began)
+	}
+	total := time.Since(start)
+	slices.Sort(took)
+	var alerts int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM alerts`).Scan(&alerts); err != nil {
+		t.Fatal(err)
+	}
+	if alerts != rules*ticks/symbols/2 {
+		t.Fatalf("%d alerts, want %d", alerts, rules*ticks/symbols/2)
+	}
+	t.Logf("%d alerts written: %.0f ticks/s, %.0f alerts/s, p50 %v, p99 %v, max %v",
+		alerts, ticks/total.Seconds(), float64(alerts)/total.Seconds(), took[ticks/2], took[ticks*99/100], took[ticks-1])
+}

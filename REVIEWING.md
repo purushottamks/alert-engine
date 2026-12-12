@@ -18,21 +18,22 @@ Tests and load test:
 
 ```sh
 go test -race ./...
-go test -v -run TestLoad ./app/engine/service
+go test -v -run TestLoad ./app/engine/service   # quiet ticks and firing ticks
+python3 deploy/stress.py ./alertengine          # over HTTP, 10,000 rules, kill -9
 ```
 
 ## Where to look
 
 | Task item | Code | Tests |
 |---|---|---|
-| Rule model and evaluator | `app/rule/condition` | through the engine and daily tests |
+| Rule model and evaluator | `app/rule/condition` | `app/rule/condition/operator_test.go`, engine and daily tests |
 | Daily data and backtest (level 1) | `app/daily` | `app/daily/service/service_test.go` |
 | Stream (level 2) | `app/engine`, `app/market/worker` | `app/engine/service/engine_test.go`, `app/engine/controller/controller_test.go` |
 | Restart (level 3) | `app/rule/service` (`Restore`), `app/engine/service` | `TestFiresOncePerTransitionAcrossRestart`, `deploy/crashtest.sh` |
-| Stream indicators (level 4) | `app/market/indicator`, `app/engine/service/series.go` | `TestIndicatorOnClosedCandlesSurvivesRestart` |
+| Stream indicators (level 4) | `app/market/indicator`, `app/engine/service/series.go` | `TestIndicatorOnClosedCandlesSurvivesRestart`, `app/market/indicator/calc_test.go` |
 | Scale (level 5) | `app/engine/service` | `app/engine/service/load_test.go` |
 | Fundamentals (level 6) | `app/market/service` | `app/market/service/service_test.go` |
-| Credit limit (level 7) | `app/market/twelvedata/client.go`, `app/market/service` | none for the limiter |
+| Credit limit (level 7) | `app/market/twelvedata/client.go`, `app/market/service` | `app/market/twelvedata/client_test.go` (limiter) |
 | News and earnings (level 8) | `app/news`, `app/rule/condition/news.go` | `app/news/service/service_test.go` |
 | Interface (level 9) | `app/web`, `app/assistant` | `app/assistant/service/service_test.go` |
 
@@ -40,11 +41,8 @@ The three README questions: [rules for a tick](README.md#how-rules-are-found-for
 
 ## Known limits
 
-- `POST /eval/ticks` requires a token only when `EVAL_TOKEN` is set. The live server runs without one, so the endpoint is open.
-- There is no user login.
+- There is no user login. `/eval/ticks` is public, as the task requires.
+- One server with one database file. Growing past it means splitting symbols across instances.
 - The credit limit is not load tested against the real limit.
 - News alerts are unit tested but have not been seen on a live release.
-- The load test times ticks in memory where no rule fires, so it does not measure alert writes.
-- At most 500 symbols are streamed by default. Unknown symbols are accepted and never fire.
-- Candles missed during a feed reconnect are not refilled.
-- Indicator periods above 500 are accepted but cannot fully warm up.
+- At most 500 symbols are streamed by default (the most watched first). Unknown symbols are accepted and never fire.

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"alertengine/app/alert"
-	"alertengine/app/engine/repository"
 	"alertengine/app/market/indicator"
 	market "alertengine/app/market/service"
 	"alertengine/app/market/twelvedata"
+	"alertengine/app/record"
 	"alertengine/app/rule"
 	"alertengine/app/rule/condition"
 )
@@ -31,8 +31,8 @@ type Market interface {
 
 // Store keeps the state of daily rules.
 type Store interface {
-	Commit(ctx context.Context, c *repository.Changes) error
-	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
+	Commit(ctx context.Context, c *record.Changes) error
+	State(ctx context.Context, ruleID int64, symbol string) (record.RuleState, bool, error)
 }
 
 // Service evaluates daily data.
@@ -157,12 +157,23 @@ func (s *Service) Backtest(ctx context.Context, r *rule.Rule, days int) ([]Firin
 // Evaluate checks a daily rule on the candles closed since the last check and
 // stores the alerts together with the new state.
 func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) error {
-	frames, err := s.frames(ctx, symbol, r.Compiled.Needs())
-	if err != nil || len(frames) == 0 {
-		return err
-	}
 	saved, known, err := s.store.State(ctx, r.ID, symbol)
 	if err != nil {
+		return err
+	}
+	// Most passes find no new candle. Checking that first costs two lookups
+	// instead of rebuilding every indicator of every rule each minute.
+	if known {
+		closes, err := s.market.DailyCloses(ctx, symbol)
+		if err != nil {
+			return err
+		}
+		if len(closes) == 0 || closes[len(closes)-1].Time.Unix() <= saved.Cursor {
+			return nil
+		}
+	}
+	frames, err := s.frames(ctx, symbol, r.Compiled.Needs())
+	if err != nil || len(frames) == 0 {
 		return err
 	}
 	// A new rule looks only at the latest candle; later, at those not yet seen.
@@ -179,7 +190,7 @@ func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) err
 	if first > 0 {
 		r.Compiled.Prime(&frames[first-1], &state)
 	}
-	changes := &repository.Changes{}
+	changes := &record.Changes{}
 	seq := saved.Seq
 	replay(r.Compiled, frames, first, first, &state, func(f *frame) {
 		seq++
@@ -188,7 +199,7 @@ func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) err
 			TriggeredAt: f.date, DetectedAt: s.now(), Values: r.Compiled.Values(f),
 		})
 	})
-	changes.States = []repository.RuleState{{
+	changes.States = []record.RuleState{{
 		RuleID: r.ID, Symbol: symbol, Active: state.Active, Seq: seq, Cursor: frames[len(frames)-1].date.Unix(),
 	}}
 	return s.store.Commit(ctx, changes)

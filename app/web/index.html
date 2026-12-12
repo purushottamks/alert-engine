@@ -108,9 +108,9 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); n.className = cls; n.append(...kids); return n; };
 const btn = (cls, label, onclick) => { const b = el("button", cls, label); b.type = "button"; b.onclick = onclick; return b; };
 const ops = {crosses_above:"crosses above", crosses_below:"crosses below", gt:"is above", gte:"is at least", lt:"is below", lte:"is at most"};
-const kinds = {price:"Price", rsi:"RSI", sma:"SMA", ema:"EMA", macd:"MACD", bbands:"Bollinger", roc:"Change %"};
+const kinds = {price:"Price", rsi:"RSI", sma:"SMA", ema:"EMA", macd:"MACD", bbands:"Bollinger", roc:"Change %", "earnings.earnings.0.eps_actual":"Latest EPS", "earnings.earnings.1.eps_actual":"Previous EPS"};
 const periods = {rsi:14, sma:9, ema:9, roc:9, bbands:20};
-const lines = {bbands: {middle_band:"middle band", upper_band:"upper band", lower_band:"lower band"}, macd: {macd:"MACD line", macd_signal:"signal line", macd_hist:"histogram"}};
+const lines = {bbands: {upper_band:"upper band", middle_band:"middle band", lower_band:"lower band"}, macd: {macd:"MACD line", macd_signal:"signal line", macd_hist:"histogram"}};
 const options = map => { const s = el("select", "field"); for (const [v, t] of Object.entries(map)) s.add(new Option(t, v)); return s; };
 const msg = t => $("msg").textContent = t;
 const empty = text => el("p", "py-8 text-center text-sm text-slate-600", text);
@@ -153,7 +153,7 @@ function operand(allowNumber) {
   const line = el("select", "mini"); line.setAttribute("aria-label", "Indicator line");
   const show = () => {
     const k = kind.value;
-    value.hidden = k !== "value"; interval.hidden = ["value","price"].includes(k);
+    value.hidden = k !== "value"; interval.hidden = ["value","price"].includes(k) || k.includes(".");
     period.hidden = interval.hidden || k === "macd"; period.placeholder = `period ${periods[k] ?? ""}`;
     line.hidden = !lines[k];
     if (lines[k] && line.dataset.kind !== k) { line.dataset.kind = k; line.replaceChildren(...Object.entries(lines[k]).map(([v, t]) => new Option(t, v))); }
@@ -162,7 +162,7 @@ function operand(allowNumber) {
     ...(!period.hidden && period.value && {time_period: Number(period.value)}), ...(!line.hidden && {output: line.value})});
   kind.addEventListener("change", show); show();
   return {kind, value, interval, period, line, show,
-    read: () => kind.value === "value" ? {value: value.value === "" ? null : Number(value.value)} : kind.value === "price" ? {price: {}} : {indicator: indicator()}};
+    read: () => kind.value === "value" ? {value: value.value === "" ? null : Number(value.value)} : kind.value === "price" ? {price: {}} : kind.value.includes(".") ? {field: kind.value} : {indicator: indicator()}};
 }
 // Conditions live in groups: each group is AND or OR inside, and groups are joined by OR.
 const groups = [];
@@ -211,7 +211,7 @@ function describe(n) {
   if (n.news) return "fresh news appears";
   if (n.all) return n.all.map(describe).join(" and ");
   if (n.any) return "(" + n.any.map(describe).join(" or ") + ")";
-  const side = o => "value" in o ? o.value ?? "…" : "price" in o ? "price" : o.field ?? `${lines[o.indicator.name]?.[o.indicator.output] ?? kinds[o.indicator.name] ?? o.indicator.name} (${[o.indicator.time_period, o.indicator.interval].filter(Boolean).join(", ")})`;
+  const side = o => "value" in o ? o.value ?? "…" : "price" in o ? "price" : o.field ? kinds[o.field] ?? o.field : `${lines[o.indicator.name]?.[o.indicator.output] ?? kinds[o.indicator.name] ?? o.indicator.name} (${[o.indicator.time_period, o.indicator.interval].filter(Boolean).join(", ")})`;
   return `${side(n.left)} ${ops[n.op]} ${side(n.right)}`;
 }
 function sentence() {
@@ -227,6 +227,13 @@ for (const [name, args] of Object.entries({
   });
   $("templates").append(preset);
 }
+// Price target plus earnings growth: two conditions, so it is not in the list above.
+const earnings = btn(presetClass(false), "Earnings growth", () => {
+  reset(); addCondition("price", "gte", "value", 339);
+  addCondition("earnings.earnings.0.eps_actual", "gt", "earnings.earnings.1.eps_actual");
+  for (const p of $("templates").children) p.className = presetClass(p === earnings);
+});
+$("templates").append(earnings);
 $("add").onclick = () => addCondition();
 $("addGroup").onclick = () => addCondition("price", "crosses_above", "value", "", "5min", addGroup());
 $("builder").addEventListener("input", sentence);
