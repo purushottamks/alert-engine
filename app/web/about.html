@@ -245,7 +245,7 @@ curl -X POST ${base}/users/judge/chat \\
   -d '{"messages":[{"role":"user","content":"What am I watching?"}]}'`;
 
 // Paste a YouTube link here, or save the recording as assets/demo.mp4.
-const VIDEO_URL = "";
+const VIDEO_URL = "https://youtu.be/rkqVhQMwM5k";
 const id = VIDEO_URL.match(/(?:youtu\.be\/|v=|shorts\/)([\w-]{11})/)?.[1];
 if (id) {
   $("video").replaceChildren(Object.assign(document.createElement("iframe"), {src: "https://www.youtube-nocookie.com/embed/" + id, className: "h-full w-full", allowFullscreen: true, title: "Demo video"}));
