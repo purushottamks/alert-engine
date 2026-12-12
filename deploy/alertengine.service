@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 User=alertengine
 WorkingDirectory=/var/lib/alertengine
+Environment=ADDR=127.0.0.1:8080
 ExecStart=/usr/local/bin/alertengine serve --env-file /etc/alertengine.env
 Restart=always
 RestartSec=1

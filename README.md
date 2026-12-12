@@ -9,7 +9,15 @@ cp .env.example .env   # fill in the key and the eval token
 go run . serve
 ```
 
-UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWELVEDATA_API_KEY`, `EVAL_TOKEN`, `CREDITS_PER_MINUTE` (610), `FEED_SYMBOL_LIMIT` (500), `FEED=off` to run without the WebSocket. Production: `deploy/` (systemd with automatic restart, Caddy for HTTPS) or the `Dockerfile`.
+## Deploy and delete
+
+```bash
+sh deploy/deploy.sh <host>          # build, copy, restart (also copies .env)
+```
+
+`deploy/teardown.ps1` deletes the Azure resource group and with it everything that was created. `deploy/crashtest.sh` runs on the server and checks that `kill -9` neither loses rules nor repeats alerts.
+
+UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWELVEDATA_API_KEY`, `EVAL_TOKEN`, `CREDITS_PER_MINUTE` (610), `FEED_SYMBOL_LIMIT` (500), `FEED=off` to run without the WebSocket. Production: systemd with automatic restart behind Caddy for HTTPS (`deploy/`), or the `Dockerfile`.
 
 ## Levels
 
