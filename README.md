@@ -108,6 +108,16 @@ Values come from `.env` (or `--env-file`) and the environment; the environment w
 | `POST /eval/ticks` | Feed ticks for `EVAL:` symbols |
 | `POST /users/{user_id}/chat` | Ask the assistant |
 
+### Load testing the live backend
+
+The same API is served at `https://alertengine-96611.eastus2.cloudapp.azure.com`, with no authentication.
+
+- Use `EVAL:` symbols with `/eval/ticks`: they run the same pipeline as live prices and spend no API credits.
+- A batch is all or nothing, and ticks of one symbol must be in time order, so give each parallel sender its own symbols.
+- Request bodies are limited to 4 MB.
+- The chat endpoint is capped at 20 requests a minute; leave it out of load tests.
+- `python3 deploy/stress.py ./alertengine` starts a private copy on port 8099 and runs the HTTP load test in [Part 8](#measured-results).
+
 ### Create a rule
 
 ```bash

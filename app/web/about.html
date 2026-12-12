@@ -158,6 +158,41 @@ REST API · dashboard · assistant  →  the same services and validation</code>
       </table>
       <p>Adding a comparison is one entry in a table; adding a data type is a type plus one entry.</p>
 
+      <h2>Backend API</h2>
+      <p>Everything the dashboard does goes through this REST API, so it can be tested and load tested directly. Base URL: <code id="base"></code>. No authentication; the machine-readable description is at <a class="font-semibold text-blue-600" href="/openapi.json">/openapi.json</a>.</p>
+      <table>
+        <tr><th>Request</th><th>Answer</th></tr>
+        <tr><td><code>POST /users/{user_id}/rules</code></td><td><code>201 {"rule_id"}</code>, or <code>400</code> with the reason</td></tr>
+        <tr><td><code>GET /users/{user_id}/rules</code></td><td>The user's rules</td></tr>
+        <tr><td><code>DELETE /users/{user_id}/rules/{rule_id}</code></td><td><code>204</code>; past alerts are kept</td></tr>
+        <tr><td><code>GET /users/{user_id}/alerts?since=</code></td><td>Alerts detected at or after <code>since</code>, oldest first, newest 10,000 at most</td></tr>
+        <tr><td><code>GET /users/{user_id}/rules/{rule_id}/backtest?days=30</code></td><td>What would have fired</td></tr>
+        <tr><td><code>POST /eval/ticks</code></td><td><code>{"accepted": N}</code> once the alerts are saved; <code>EVAL:</code> symbols only</td></tr>
+      </table>
+
+      <h2>Load testing the backend</h2>
+      <ul>
+        <li>Use <code>EVAL:</code> symbols with <code>/eval/ticks</code>: they run the same pipeline as live prices and spend no API credits.</li>
+        <li>A batch is all or nothing, and ticks of one symbol must be in time order, so give each parallel sender its own symbols.</li>
+        <li>Request bodies are limited to 4&nbsp;MB.</li>
+        <li>The chat endpoint is separate and capped at 20 requests a minute, so leave it out of load tests.</li>
+      </ul>
+      <pre><code id="load"></code></pre>
+
+      <h2>What we did to make it scale</h2>
+      <table>
+        <tr><th>Step</th><th>Effect</th></tr>
+        <tr><td>Rules indexed by symbol</td><td>A tick reads only its own symbol's rules</td></tr>
+        <tr><td>Indicators shared and incremental</td><td>A thousand rules on one indicator compute it once</td></tr>
+        <tr><td>One lock per symbol, 8 live lanes</td><td>Symbols run in parallel; ticks of one symbol stay in order</td></tr>
+        <tr><td>Writes only when state changes; prices saved once a second</td><td>A quiet tick costs no disk write</td></tr>
+        <tr><td>The save works 50 symbols at a time</td><td>Ticks never wait for the whole market</td></tr>
+        <tr><td>One writer and 4 read-only connections</td><td>Listing alerts does not queue behind ticks</td></tr>
+        <tr><td>1,000 candles per series, expired cache removed</td><td>Bounded history</td></tr>
+        <tr><td>Restore reads one state per rule</td><td>10,000 rules on one symbol: 43&nbsp;s down to 0.18&nbsp;s</td></tr>
+        <tr><td>Daily rules skip when no new candle closed</td><td>No repeated indicator work</td></tr>
+      </table>
+
       <h2>Measurements</h2>
       <table>
         <tr><th>Test</th><th>Result</th></tr>
@@ -232,6 +267,18 @@ for (const [icon, title, ask, reply] of skills) {
 $("skills").firstChild.click();
 
 const base = location.origin;
+$("base").textContent = base;
+$("load").textContent = `# 1. a rule on a test symbol
+curl -X POST ${base}/users/load-1/rules \\
+  -d '{"name":"load","symbols":["EVAL:L1"],"condition":{"left":{"price":{}},"op":"gt","right":{"value":100}}}'
+
+# 2. ticks: it fires once, when the price goes above 100
+curl -X POST ${base}/eval/ticks \\
+  -d '{"ticks":[{"symbol":"EVAL:L1","price":99,"timestamp":"2026-12-12T15:00:00Z"},
+               {"symbol":"EVAL:L1","price":101,"timestamp":"2026-12-12T15:00:01Z"}]}'
+
+# 3. read the alert
+curl ${base}/users/load-1/alerts`;
 $("curl").textContent = `# 1. create a rule
 curl -X POST ${base}/users/judge/rules \\
   -d '{"name":"BTC breakout","symbols":["BTC/USD"],"condition":{"left":{"price":{}},"op":"crosses_above","right":{"value":48000}}}'
