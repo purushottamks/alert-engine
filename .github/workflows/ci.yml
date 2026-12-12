@@ -14,3 +14,9 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: latest
+      - name: public evals that need no market data
+        run: |
+          go run . serve &
+          for _ in $(seq 60); do curl -sf localhost:8080/openapi.json >/dev/null && break; sleep 2; done
+          curl -sfO https://raw.githubusercontent.com/twelvedata/hackathon-backend/main/evals/run_evals.py
+          python3 run_evals.py --url http://localhost:8080 --only validation,crud --cases app/daily/service/testdata/public_cases.json
