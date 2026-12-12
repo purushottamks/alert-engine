@@ -62,13 +62,15 @@ type Condition struct {
 type Needs struct {
 	Indicators []indicator.Spec
 	Fields     []string
+	// News is set when the rule is about press releases, not market values.
+	News *News
 }
 
 // Needs returns the data requirements of the condition.
 func (c *Condition) Needs() Needs { return c.needs }
 
 // Values are the operand values at the moment of an observation.
-type Values map[string]float64
+type Values map[string]any
 
 // Step observes src, updates st and reports whether the condition has just
 // become true.

@@ -29,6 +29,7 @@ small{opacity:.65;display:block}
   <div id="conditions"></div>
   <div class="row">
     <button id="add" type="button">+ condition</button>
+    <button id="news" type="button">News alert instead</button>
     <select id="join"><option value="all">all must hold</option><option value="any">any may hold</option></select>
   </div>
   <div class="row"><input id="name" placeholder="Name (optional)" style="flex:1"><button class="go" id="create">Create alert</button></div>
@@ -82,6 +83,7 @@ function addCondition() {
 const base = () => "users/" + encodeURIComponent($("user").value || "demo");
 
 function describe(node) {
+  if (node.news) return node.news.contains ? `news mentioning "${node.news.contains}"` : "any fresh news";
   if (node.all) return node.all.map(describe).join(" and ");
   if (node.any) return "(" + node.any.map(describe).join(" or ") + ")";
   const side = o => "value" in o ? o.value : "price" in o ? "price" : o.field ? o.field :
@@ -107,13 +109,20 @@ async function refresh() {
     $("alerts").replaceChildren(...alerts.slice(-100).reverse().map(a => el("li",
       {className: seen && !seen.has(a.alert_id) ? "new" : ""},
       el("span", {}, `${a.symbol} · ${names.get(a.rule_id) || "deleted rule"}`,
-        el("small", {textContent: Object.entries(a.values).map(([k, v]) => `${k} ${+v.toFixed(6)}`).join(" · ")})),
+        el("small", {textContent: a.values.title || Object.entries(a.values).map(([k, v]) => `${k} ${+Number(v).toFixed(6)}`).join(" · ")})),
       el("small", {textContent: new Date(a.triggered_at).toLocaleTimeString()}))));
     seen = new Set(alerts.map(a => a.alert_id));
   } catch (e) { $("error").textContent = e.message; }
 }
 
 $("add").onclick = addCondition;
+$("news").onclick = () => {
+  const contains = el("input", {placeholder: "containing (optional)"});
+  const row = el("div", {className: "row"}, "Alert on fresh news ", contains,
+    el("button", {type: "button", textContent: "×", title: "Remove", onclick: () => { row.remove(); addCondition(); }}));
+  row.read = () => ({news: contains.value ? {contains: contains.value} : {}});
+  $("conditions").replaceChildren(row);
+};
 $("create").onclick = async () => {
   $("error").textContent = "";
   const parts = [...$("conditions").children].map(row => row.read());

@@ -33,6 +33,8 @@ const (
 	KindStream
 	// KindDaily rules use daily indicators or fundamentals.
 	KindDaily
+	// KindNews rules alert on each new press release.
+	KindNews
 )
 
 // Rule is a user's validated, compiled alert rule.
@@ -54,7 +56,9 @@ func IsEval(symbol string) bool { return strings.HasPrefix(symbol, EvalPrefix) }
 
 // OnTicks reports whether the rule is evaluated on every tick of the symbol.
 // EVAL symbols have no other data source, so all their rules are.
-func (r *Rule) OnTicks(symbol string) bool { return r.Kind != KindDaily || IsEval(symbol) }
+func (r *Rule) OnTicks(symbol string) bool {
+	return r.Kind != KindNews && (r.Kind != KindDaily || IsEval(symbol))
+}
 
 // New validates the parts of a rule and compiles its condition.
 func New(userID, name string, symbols []string, raw json.RawMessage) (*Rule, error) {
@@ -95,6 +99,8 @@ func kindOf(needs condition.Needs) (Kind, error) {
 		}
 	}
 	switch {
+	case needs.News != nil:
+		return KindNews, nil
 	case daily && intraday:
 		return 0, errors.New("condition: cannot mix intraday intervals with 1day indicators or fields; use one kind of data per rule")
 	case daily:

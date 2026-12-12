@@ -28,6 +28,8 @@ const (
 	candleTTL          = 30 * time.Minute
 	fieldTTL           = 6 * time.Hour
 	errorTTL           = time.Hour
+	newsTTL            = 4 * time.Minute
+	newsOutputSize     = "10"
 )
 
 // Fetcher is the part of the provider client the service needs.
@@ -195,6 +197,40 @@ func toBars(values []map[string]string) ([]Bar, error) {
 	}
 	slices.SortFunc(bars, func(a, b Bar) int { return a.Time.Compare(b.Time) })
 	return bars, nil
+}
+
+// NewsItem is one press release.
+type NewsItem struct {
+	ID    string
+	Time  time.Time
+	Title string
+	Body  string
+}
+
+// News returns the latest press releases of a symbol.
+func (s *Service) News(ctx context.Context, symbol string) ([]NewsItem, error) {
+	return cached(s, "news|"+symbol, newsTTL, func() ([]NewsItem, error) {
+		body, err := s.fetcher.Get(ctx, "press_releases", url.Values{"symbol": {symbol}, "outputsize": {newsOutputSize}})
+		if err != nil {
+			return nil, err
+		}
+		var raw struct {
+			Releases []struct {
+				ID       string    `json:"id"`
+				Datetime time.Time `json:"datetime"`
+				Title    string    `json:"title"`
+				Body     string    `json:"body"`
+			} `json:"press_releases"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			return nil, fmt.Errorf("decode press releases: %w", err)
+		}
+		items := make([]NewsItem, len(raw.Releases))
+		for i, r := range raw.Releases {
+			items[i] = NewsItem{ID: r.ID, Time: r.Datetime.UTC(), Title: r.Title, Body: r.Body}
+		}
+		return items, nil
+	})
 }
 
 // RemoteSeries returns a daily indicator computed by the provider, by date.

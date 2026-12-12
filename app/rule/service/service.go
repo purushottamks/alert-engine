@@ -134,6 +134,11 @@ func (s *Service) filter(keep func(*rule.Rule) bool) []*rule.Rule {
 	return out
 }
 
+// News returns the rules about press releases.
+func (s *Service) News() []*rule.Rule {
+	return s.filter(func(r *rule.Rule) bool { return r.Kind == rule.KindNews })
+}
+
 // Delete stops watching and removes a rule of the user.
 func (s *Service) Delete(ctx context.Context, userID string, id int64) error {
 	r, err := s.Get(userID, id)

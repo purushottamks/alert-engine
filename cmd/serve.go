@@ -17,7 +17,6 @@ import (
 	alertrepository "alertengine/app/alert/repository"
 	dailycontroller "alertengine/app/daily/controller"
 	dailyservice "alertengine/app/daily/service"
-	dailyworker "alertengine/app/daily/worker"
 	enginecontroller "alertengine/app/engine/controller"
 	enginerepository "alertengine/app/engine/repository"
 	engineservice "alertengine/app/engine/service"
@@ -25,9 +24,11 @@ import (
 	marketservice "alertengine/app/market/service"
 	"alertengine/app/market/twelvedata"
 	marketworker "alertengine/app/market/worker"
+	newsservice "alertengine/app/news/service"
 	"alertengine/app/platform/config"
 	"alertengine/app/platform/database"
 	"alertengine/app/platform/httpx"
+	"alertengine/app/platform/schedule"
 	"alertengine/app/rule"
 	rulecontroller "alertengine/app/rule/controller"
 	rulerepository "alertengine/app/rule/repository"
@@ -68,10 +69,14 @@ func serve(ctx context.Context, settings config.Config) error {
 	rules := ruleservice.New(rulerepository.New(db), engine)
 	market := marketservice.New(twelvedata.New(settings.APIKey, settings.CreditsPerMinute))
 	daily := dailyservice.New(market, state)
-	scheduler := dailyworker.New(rules, daily)
+	dailyRules := schedule.New("daily", time.Minute, rules.Daily, daily.Evaluate)
+	newsRules := schedule.New("news", 5*time.Minute, rules.News, newsservice.New(market, state).Evaluate)
 	rules.Created = func(r *rule.Rule) {
-		if r.Kind == rule.KindDaily {
-			scheduler.Kick()
+		switch r.Kind {
+		case rule.KindDaily:
+			dailyRules.Kick()
+		case rule.KindNews:
+			newsRules.Kick()
 		}
 	}
 	if err := rules.Restore(ctx); err != nil {
@@ -91,7 +96,8 @@ func serve(ctx context.Context, settings config.Config) error {
 	defer stopWorkers()
 	wg.Go(func() { engineworker.Flush(workers, engine) })
 	if settings.APIKey != "" {
-		wg.Go(func() { scheduler.Run(workers) })
+		wg.Go(func() { dailyRules.Run(workers) })
+		wg.Go(func() { newsRules.Run(workers) })
 		wg.Go(func() { engineworker.Warmup(workers, engine, market) })
 		if settings.Feed {
 			feed := marketworker.NewFeed(settings.APIKey, settings.FeedSymbolLimit, engine)

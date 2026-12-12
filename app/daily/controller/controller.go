@@ -65,6 +65,10 @@ func (ctl *Controller) backtest(c *gin.Context) {
 		httpx.Fail(c, http.StatusBadRequest, "backtest runs on daily candles: use interval 1day instead of intraday indicators")
 		return
 	}
+	if r.Kind == rule.KindNews {
+		httpx.Fail(c, http.StatusBadRequest, "news rules cannot be backtested: they alert on releases published after creation")
+		return
+	}
 	firings, err := ctl.service.Backtest(c.Request.Context(), r, days)
 	if err != nil {
 		httpx.Fail(c, http.StatusBadGateway, "market data is unavailable, retry: "+err.Error())

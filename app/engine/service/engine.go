@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -339,25 +340,33 @@ func (e *Engine) commit(ctx context.Context, changes *repository.Changes, affect
 	return nil
 }
 
-// Flush persists the latest price and open candles of symbols that changed.
+// Flush persists the latest price and open candles of the symbols that changed,
+// in one transaction.
 func (e *Engine) Flush(ctx context.Context) error {
-	for _, s := range e.all() {
-		if err := e.flush(ctx, s); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+	// Locked in name order, like Apply, so the two cannot deadlock.
+	symbols := e.all()
+	slices.SortFunc(symbols, func(a, b *symbol) int { return strings.Compare(a.name, b.name) })
 
-func (e *Engine) flush(ctx context.Context, s *symbol) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.loaded || !s.dirty {
+	changes := &repository.Changes{}
+	var dirty []*symbol
+	defer func() {
+		for _, s := range dirty {
+			s.mu.Unlock()
+		}
+	}()
+	for _, s := range symbols {
+		s.mu.Lock()
+		if !s.loaded || !s.dirty {
+			s.mu.Unlock()
+			continue
+		}
+		dirty = append(dirty, s)
+		s.snapshot(changes)
+	}
+	if changes.Empty() {
 		return nil
 	}
-	changes := &repository.Changes{}
-	s.snapshot(changes)
-	return e.commit(ctx, changes, []*symbol{s})
+	return e.commit(ctx, changes, dirty)
 }
 
 // LiveSymbols lists the symbols the WebSocket feed must deliver.

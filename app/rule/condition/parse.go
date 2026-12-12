@@ -42,6 +42,12 @@ func (p *parser) node(raw json.RawMessage, path string, depth int) (node, error)
 	if err != nil {
 		return nil, err
 	}
+	if body, ok := obj["news"]; ok {
+		if depth != 1 || len(obj) != 1 {
+			return nil, fmt.Errorf(`%s: "news" must be the whole condition: {"news": {}}`, path)
+		}
+		return p.news(body, path+".news")
+	}
 	all, isAll := obj["all"]
 	anyOf, isAny := obj["any"]
 	switch {
