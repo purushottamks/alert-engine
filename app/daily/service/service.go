@@ -98,7 +98,7 @@ func (s *Service) frames(ctx context.Context, symbol string, needs condition.Nee
 		closes[i] = b.Close
 	}
 	for _, spec := range needs.Indicators {
-		if indicator.IsLocal(spec.Name) {
+		if indicator.IsLocal(spec.Name) && spec.Extra == "" {
 			for i, v := range indicator.Series(spec, closes) {
 				if !math.IsNaN(v) {
 					frames[i].values[spec] = v

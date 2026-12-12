@@ -124,7 +124,7 @@ func (c *Client) Get(ctx context.Context, endpoint string, params url.Values) ([
 }
 
 func (c *Client) do(ctx context.Context, endpoint string, params url.Values) ([]byte, error) {
-	target := c.baseURL + "/" + url.PathEscape(endpoint) + "?" + params.Encode()
+	target := c.baseURL + "/" + endpoint + "?" + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)

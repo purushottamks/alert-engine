@@ -262,12 +262,21 @@ func (s *Service) RemoteSeries(ctx context.Context, symbol string, spec indicato
 	})
 }
 
+// mainColumn is the default line of indicators whose response has several and
+// none named after the indicator.
+var mainColumn = map[string]string{
+	"aroon": "aroon_up", "ichimoku": "tenkan_sen", "keltner": "middle_line",
+	"stoch": "slow_k", "stochf": "fast_k", "stochrsi": "k",
+}
+
 func outputColumn(row map[string]string, spec indicator.Spec) string {
 	if spec.Output != "" {
 		return spec.Output
 	}
-	if _, ok := row[spec.Name]; ok {
-		return spec.Name
+	for _, name := range []string{spec.Name, mainColumn[spec.Name]} {
+		if _, ok := row[name]; ok {
+			return name
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(row)) {
 		if key != "datetime" {
@@ -277,12 +286,19 @@ func outputColumn(row map[string]string, spec indicator.Spec) string {
 	return ""
 }
 
+// routes lists the endpoints whose URL differs from their name in a path.
+var routes = map[string]string{"analyst_ratings": "analyst_ratings/us_equities"}
+
 // Field reads a value such as "earnings.earnings.0.surprise_prc". A path that
 // does not exist is Absent; a failed request is returned as an error.
 func (s *Service) Field(ctx context.Context, symbol, path string) (float64, condition.Status, error) {
 	endpoint, rest, _ := strings.Cut(path, ".")
 	document, err := cached(s, "field|"+symbol+"|"+endpoint, fieldTTL, func() (any, error) {
-		body, err := s.fetcher.Get(ctx, endpoint, url.Values{"symbol": {symbol}})
+		route := endpoint
+		if sub, ok := routes[endpoint]; ok {
+			route = sub
+		}
+		body, err := s.fetcher.Get(ctx, route, url.Values{"symbol": {symbol}})
 		if err != nil {
 			return nil, err
 		}
@@ -301,8 +317,13 @@ func (s *Service) Field(ctx context.Context, symbol, path string) (float64, cond
 	case err != nil:
 		return 0, condition.Unknown, err
 	}
-	if v, ok := lookup(document, rest); ok {
-		return v, condition.Known, nil
+	// Most paths follow the endpoint name (earnings.earnings.0), but the task
+	// also writes statistics.valuations_metrics, where the name is the key that
+	// wraps the response.
+	for _, candidate := range []string{rest, path} {
+		if v, ok := lookup(document, candidate); ok {
+			return v, condition.Known, nil
+		}
 	}
 	return 0, condition.Absent, nil
 }

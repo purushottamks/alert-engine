@@ -136,6 +136,12 @@ func parseIndicator(raw json.RawMessage, path string, needs *Needs) (operand, er
 	switch {
 	case indicator.IsLocal(name):
 		err = localSpec(&spec, params, path)
+		// On daily candles the provider can compute what the engine cannot,
+		// such as another series_type or moving average.
+		if err != nil && interval == indicator.Daily && needsProvider(params) {
+			spec = indicator.Spec{Name: name, Interval: interval, Output: indicator.Outputs(name)[0]}
+			err = remoteSpec(&spec, params, path)
+		}
 	case !slices.Contains(remoteIndicators, name):
 		err = fmt.Errorf("%s.name: unknown indicator %q, for example sma, ema, rsi, macd, bbands, roc", path, name)
 	case interval != indicator.Daily:
@@ -205,6 +211,12 @@ func localSpec(spec *indicator.Spec, params map[string]any, path string) error {
 		}
 	}
 	return nil
+}
+
+func needsProvider(params map[string]any) bool {
+	series, hasSeries := params["series_type"]
+	average, hasAverage := params["ma_type"]
+	return hasSeries && series != "close" || hasAverage && average != "SMA"
 }
 
 // remoteSpec passes the parameters through to the data provider.
