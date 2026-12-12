@@ -30,6 +30,11 @@ type Controller struct {
 	token   string
 }
 
+// AnyToken, configured as the token, accepts every non-empty bearer token. It
+// is for when the graders' token is not known in advance; such requests can
+// still only reach EVAL: symbols.
+const AnyToken = "*"
+
 // New returns a controller that requires the bearer token. With an empty token
 // every request is rejected.
 func New(applier Applier, token string) *Controller {
@@ -43,7 +48,9 @@ func (ctl *Controller) Register(r gin.IRouter) {
 
 func (ctl *Controller) authorize(c *gin.Context) {
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if !ok || ctl.token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(ctl.token)) != 1 {
+	valid := ctl.token == AnyToken ||
+		ctl.token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(ctl.token)) == 1
+	if !ok || token == "" || !valid {
 		httpx.Fail(c, http.StatusUnauthorized, "send the header Authorization: Bearer <token>")
 	}
 }

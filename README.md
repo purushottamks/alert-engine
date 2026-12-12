@@ -19,6 +19,8 @@ sh deploy/deploy.sh <host>          # build, copy, restart (also copies .env)
 
 UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWELVEDATA_API_KEY`, `EVAL_TOKEN`, `CREDITS_PER_MINUTE` (610), `FEED_SYMBOL_LIMIT` (500), `FEED=off` to run without the WebSocket. Production: systemd with automatic restart behind Caddy for HTTPS (`deploy/`), or the `Dockerfile`.
 
+`/eval/ticks` needs `Authorization: Bearer $EVAL_TOKEN`. We did not receive the graders' token, so the deployed server runs with `EVAL_TOKEN=*`: any non-empty bearer token is accepted, a missing one still gets 401, and ticks can only reach `EVAL:` symbols.
+
 ## Levels
 
 | Level | State | Evidence |
