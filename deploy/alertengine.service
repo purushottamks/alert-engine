@@ -1,0 +1,15 @@
+[Unit]
+Description=Alert engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=alertengine
+WorkingDirectory=/var/lib/alertengine
+ExecStart=/usr/local/bin/alertengine serve --env-file /etc/alertengine.env
+Restart=always
+RestartSec=1
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

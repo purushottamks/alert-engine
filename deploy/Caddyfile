@@ -1,0 +1,4 @@
+# Replace the host name; Caddy obtains the certificate by itself.
+alerts.example.com {
+	reverse_proxy localhost:8080
+}

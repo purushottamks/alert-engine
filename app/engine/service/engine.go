@@ -1,0 +1,375 @@
+// Package service is the tick pipeline: ticks build candles, candles feed
+// indicators, and every tick is checked against the rules of its own symbol.
+// WebSocket ticks and eval ticks go through the same code.
+package service
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"alertengine/app/alert"
+	"alertengine/app/engine/repository"
+	"alertengine/app/market/indicator"
+	"alertengine/app/rule"
+	"alertengine/app/rule/condition"
+)
+
+// Store persists the engine state.
+type Store interface {
+	Commit(ctx context.Context, c *repository.Changes) error
+	LastTick(ctx context.Context, symbol string) (repository.Tick, bool, error)
+	Candles(ctx context.Context, symbol, interval string, limit int) ([]repository.Candle, error)
+	States(ctx context.Context, symbol string) (map[int64]repository.RuleState, error)
+}
+
+// Tick is one price observation.
+type Tick struct {
+	Symbol string
+	Price  float64
+	At     time.Time
+}
+
+// OrderError reports a tick older than the previous one of its symbol.
+type OrderError struct {
+	Index  int
+	Symbol string
+	At     time.Time
+}
+
+func (e *OrderError) Error() string {
+	return fmt.Sprintf("ticks[%d]: %s timestamp %s is before the previous tick",
+		e.Index, e.Symbol, e.At.UTC().Format("2006-01-02T15:04:05.000Z07:00"))
+}
+
+// binding is one rule watching one symbol.
+type binding struct {
+	rule  *rule.Rule
+	state condition.State
+	seq   int64
+}
+
+// symbol holds everything about one instrument. Its mutex serializes ticks,
+// so different symbols are processed in parallel.
+type symbol struct {
+	mu     sync.Mutex
+	name   string
+	loaded bool
+	last   repository.Tick
+	seen   bool
+	series map[string]*series
+	rules  []*binding // ordered by rule ID
+	dirty  bool       // last tick or open candles not yet persisted
+}
+
+// Price implements condition.Source.
+func (s *symbol) Price() (float64, bool) { return s.last.Price, s.seen }
+
+// Indicator implements condition.Source.
+func (s *symbol) Indicator(spec indicator.Spec) (float64, bool) {
+	sr := s.series[spec.Interval]
+	if sr == nil || !sr.ready {
+		return 0, false
+	}
+	calc := sr.calcs[spec]
+	if calc == nil {
+		return 0, false
+	}
+	return calc.Value()
+}
+
+// Field implements condition.Source. Fundamentals are not on the tick path.
+func (s *symbol) Field(string) (float64, condition.Status) { return 0, condition.Unknown }
+
+// Engine evaluates rules on ticks.
+type Engine struct {
+	store Store
+	now   func() time.Time
+
+	mu      sync.RWMutex
+	symbols map[string]*symbol
+}
+
+// New returns an empty engine; add the stored rules with AddRule.
+func New(store Store) *Engine {
+	return &Engine{store: store, now: time.Now, symbols: map[string]*symbol{}}
+}
+
+func (e *Engine) symbol(name string) *symbol {
+	e.mu.RLock()
+	s := e.symbols[name]
+	e.mu.RUnlock()
+	if s != nil {
+		return s
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if s = e.symbols[name]; s == nil {
+		s = &symbol{name: name}
+		e.symbols[name] = s
+	}
+	return s
+}
+
+func (e *Engine) all() []*symbol {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return slices.Collect(maps.Values(e.symbols))
+}
+
+// load restores a symbol from the store. The caller holds s.mu.
+func (e *Engine) load(ctx context.Context, s *symbol) error {
+	if s.loaded {
+		return nil
+	}
+	last, seen, err := e.store.LastTick(ctx, s.name)
+	if err != nil {
+		return err
+	}
+	restored := map[string]*series{}
+	for interval, length := range intervalLength {
+		candles, err := e.store.Candles(ctx, s.name, interval, maxCandles)
+		if err != nil {
+			return err
+		}
+		sr := newSeries(length, rule.IsEval(s.name))
+		for _, k := range candles {
+			c := Candle{Start: k.Start, Close: k.Close}
+			if seen && k.Start == sr.bucket(last.At) {
+				sr.open, sr.hasOpen = c, true
+			} else {
+				sr.push(c)
+			}
+		}
+		restored[interval] = sr
+	}
+	states, err := e.store.States(ctx, s.name)
+	if err != nil {
+		return err
+	}
+	s.last, s.seen, s.series, s.dirty, s.loaded = last, seen, restored, false, true
+	for _, b := range s.rules {
+		s.attach(b, states[b.rule.ID])
+	}
+	return nil
+}
+
+// attach restores the state of a binding and records the current values as its
+// previous observation.
+func (s *symbol) attach(b *binding, st repository.RuleState) {
+	for _, spec := range b.rule.Compiled.Needs().Indicators {
+		if sr := s.series[spec.Interval]; sr != nil {
+			sr.track(spec)
+		}
+	}
+	b.seq = st.Seq
+	b.state = condition.State{Active: st.Active}
+	b.rule.Compiled.Prime(s, &b.state)
+}
+
+// AddRule starts watching the symbols of a stored rule.
+func (e *Engine) AddRule(ctx context.Context, r *rule.Rule) error {
+	for _, name := range r.Symbols {
+		if !r.OnTicks(name) {
+			continue
+		}
+		if err := e.addBinding(ctx, name, r); err != nil {
+			return fmt.Errorf("watch %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) addBinding(ctx context.Context, name string, r *rule.Rule) error {
+	s := e.symbol(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := e.load(ctx, s); err != nil {
+		return err
+	}
+	states, err := e.store.States(ctx, name)
+	if err != nil {
+		return err
+	}
+	b := &binding{rule: r}
+	s.attach(b, states[r.ID])
+	i, found := slices.BinarySearchFunc(s.rules, r.ID, func(b *binding, id int64) int { return int(b.rule.ID - id) })
+	if !found {
+		s.rules = slices.Insert(s.rules, i, b)
+	}
+	return nil
+}
+
+// RemoveRule stops watching a rule.
+func (e *Engine) RemoveRule(r *rule.Rule) {
+	for _, name := range r.Symbols {
+		s := e.symbol(name)
+		s.mu.Lock()
+		s.rules = slices.DeleteFunc(s.rules, func(b *binding) bool { return b.rule.ID == r.ID })
+		s.mu.Unlock()
+	}
+}
+
+// Apply processes a batch of eval ticks, all or nothing. It returns only after
+// the resulting alerts and state are committed.
+func (e *Engine) Apply(ctx context.Context, ticks []Tick) error {
+	names := make([]string, 0, len(ticks))
+	for _, t := range ticks {
+		names = append(names, t.Symbol)
+	}
+	slices.Sort(names) // a fixed lock order prevents deadlocks between batches
+	names = slices.Compact(names)
+
+	locked := make(map[string]*symbol, len(names))
+	defer func() {
+		for _, s := range locked {
+			s.mu.Unlock()
+		}
+	}()
+	for _, name := range names {
+		s := e.symbol(name)
+		s.mu.Lock()
+		locked[name] = s
+		if err := e.load(ctx, s); err != nil {
+			return err
+		}
+	}
+
+	latest := make(map[string]time.Time, len(names))
+	for i, t := range ticks {
+		prev, ok := latest[t.Symbol]
+		if s := locked[t.Symbol]; !ok && s.seen {
+			prev = s.last.At
+		}
+		if t.At.Before(prev) {
+			return &OrderError{Index: i, Symbol: t.Symbol, At: t.At}
+		}
+		latest[t.Symbol] = t.At
+	}
+
+	changes := &repository.Changes{}
+	for _, t := range ticks {
+		e.process(locked[t.Symbol], t, changes)
+	}
+	for _, s := range locked {
+		s.snapshot(changes)
+	}
+	return e.commit(ctx, changes, slices.Collect(maps.Values(locked)))
+}
+
+// ApplyLive processes one tick from the live feed. A tick older than the
+// previous one is dropped. Price and open candles are persisted by Flush, so
+// only alerts, state changes and closed candles cost a write here.
+func (e *Engine) ApplyLive(ctx context.Context, t Tick) error {
+	s := e.symbol(t.Symbol)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := e.load(ctx, s); err != nil {
+		return err
+	}
+	if s.seen && t.At.Before(s.last.At) {
+		return nil
+	}
+	changes := &repository.Changes{}
+	e.process(s, t, changes)
+	if changes.Empty() {
+		return nil
+	}
+	s.snapshot(changes)
+	return e.commit(ctx, changes, []*symbol{s})
+}
+
+// process advances one symbol by one tick and collects what changed.
+func (e *Engine) process(s *symbol, t Tick, changes *repository.Changes) {
+	s.last = repository.Tick{Symbol: s.name, At: t.At, Price: t.Price}
+	s.seen, s.dirty = true, true
+	for interval, sr := range s.series {
+		if c, closed := sr.add(t.At, t.Price); closed {
+			changes.Candles = append(changes.Candles,
+				repository.Candle{Symbol: s.name, Interval: interval, Start: c.Start, Close: c.Close})
+		}
+	}
+	for _, b := range s.rules {
+		wasActive := b.state.Active
+		fired := b.rule.Compiled.Step(s, &b.state)
+		if fired {
+			b.seq++
+			changes.Alerts = append(changes.Alerts, alert.Alert{
+				UserID: b.rule.UserID, RuleID: b.rule.ID, Symbol: s.name, Seq: b.seq,
+				TriggeredAt: t.At, DetectedAt: e.now(), Values: b.rule.Compiled.Values(s),
+			})
+		}
+		if fired || wasActive != b.state.Active {
+			changes.States = append(changes.States, repository.RuleState{
+				RuleID: b.rule.ID, Symbol: s.name, Active: b.state.Active, Seq: b.seq,
+			})
+		}
+	}
+}
+
+// snapshot adds the latest price and open candles of s to changes.
+func (s *symbol) snapshot(changes *repository.Changes) {
+	if !s.seen {
+		return
+	}
+	changes.Ticks = append(changes.Ticks, s.last)
+	for interval, sr := range s.series {
+		if sr.hasOpen {
+			changes.Candles = append(changes.Candles,
+				repository.Candle{Symbol: s.name, Interval: interval, Start: sr.open.Start, Close: sr.open.Close})
+		}
+	}
+}
+
+// commit persists changes. On failure the affected symbols are dropped from
+// memory and reloaded from the store, so memory never runs ahead of disk.
+func (e *Engine) commit(ctx context.Context, changes *repository.Changes, affected []*symbol) error {
+	if err := e.store.Commit(context.WithoutCancel(ctx), changes); err != nil {
+		for _, s := range affected {
+			s.loaded = false
+		}
+		return fmt.Errorf("save batch: %w", err)
+	}
+	for _, s := range affected {
+		s.dirty = false
+	}
+	return nil
+}
+
+// Flush persists the latest price and open candles of symbols that changed.
+func (e *Engine) Flush(ctx context.Context) error {
+	for _, s := range e.all() {
+		if err := e.flush(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) flush(ctx context.Context, s *symbol) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.loaded || !s.dirty {
+		return nil
+	}
+	changes := &repository.Changes{}
+	s.snapshot(changes)
+	return e.commit(ctx, changes, []*symbol{s})
+}
+
+// LiveSymbols lists the symbols the WebSocket feed must deliver.
+func (e *Engine) LiveSymbols() []string {
+	var out []string
+	for _, s := range e.all() {
+		s.mu.Lock()
+		if len(s.rules) > 0 && !rule.IsEval(s.name) {
+			out = append(out, s.name)
+		}
+		s.mu.Unlock()
+	}
+	slices.Sort(out)
+	return out
+}

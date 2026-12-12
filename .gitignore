@@ -1,0 +1,7 @@
+.env
+*.db
+*.db-*
+bin/
+ai-transcripts/
+*.exe
+state.json

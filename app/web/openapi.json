@@ -1,0 +1,112 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Alert engine",
+    "version": "1.0.0",
+    "description": "Create rules over market data and read the alerts they fire. A rule fires when its condition becomes true and again only after it has been false. All times are RFC 3339 in UTC. Every 400 and 401 body is {\"error\": \"what to fix\"}."
+  },
+  "paths": {
+    "/users/{user_id}/rules": {
+      "parameters": [{"$ref": "#/components/parameters/user"}],
+      "post": {
+        "summary": "Create a rule",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rule"},
+          "example": {"name": "EUR/USD breakout", "symbols": ["EUR/USD"], "condition": {"all": [
+            {"left": {"price": {}}, "op": "crosses_above", "right": {"value": 1.085}},
+            {"left": {"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}, "op": "lt", "right": {"value": 40}}]}}}}},
+        "responses": {
+          "201": {"description": "Created", "content": {"application/json": {"schema": {"type": "object", "properties": {"rule_id": {"type": "string"}}}}}},
+          "400": {"$ref": "#/components/responses/error"}
+        }
+      },
+      "get": {
+        "summary": "List the user's rules",
+        "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"rules": {"type": "array", "items": {"$ref": "#/components/schemas/Rule"}}}}}}}}
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}": {
+      "parameters": [{"$ref": "#/components/parameters/user"}, {"$ref": "#/components/parameters/rule"}],
+      "delete": {"summary": "Delete a rule", "responses": {"204": {"description": "Deleted"}, "404": {"$ref": "#/components/responses/error"}}}
+    },
+    "/users/{user_id}/rules/{rule_id}/backtest": {
+      "parameters": [{"$ref": "#/components/parameters/user"}, {"$ref": "#/components/parameters/rule"}],
+      "get": {
+        "summary": "What would have fired over the last N closed daily candles (price, 1day indicators and fields)",
+        "parameters": [{"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"example": {"alerts": [{"symbol": "AAPL", "triggered_at": "2026-11-11", "values": {"price": 355.63}}]}}}},
+          "400": {"$ref": "#/components/responses/error"},
+          "404": {"$ref": "#/components/responses/error"}
+        }
+      }
+    },
+    "/users/{user_id}/alerts": {
+      "parameters": [{"$ref": "#/components/parameters/user"}],
+      "get": {
+        "summary": "Alerts detected at or after since, oldest first",
+        "parameters": [{"name": "since", "in": "query", "schema": {"type": "string", "format": "date-time"}}],
+        "responses": {"200": {"description": "OK", "content": {"application/json": {"example": {"alerts": [{"alert_id": "a1", "rule_id": "r1", "symbol": "EUR/USD", "triggered_at": "2026-12-12T15:00:00.480Z", "detected_at": "2026-12-12T15:00:00.492Z", "values": {"price": 1.0852}}]}}}}}
+      }
+    },
+    "/eval/ticks": {
+      "post": {
+        "summary": "Feed test ticks for symbols starting with EVAL:, all or nothing",
+        "security": [{"bearer": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"example": {"ticks": [{"symbol": "EVAL:A", "price": 1.0849, "timestamp": "2026-12-12T15:00:00.120Z"}]}}}},
+        "responses": {
+          "200": {"description": "Every tick was checked and its alerts are saved", "content": {"application/json": {"example": {"accepted": 1}}}},
+          "400": {"$ref": "#/components/responses/error"},
+          "401": {"$ref": "#/components/responses/error"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+    "parameters": {
+      "user": {"name": "user_id", "in": "path", "required": true, "schema": {"type": "string"}},
+      "rule": {"name": "rule_id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "r1"}
+    },
+    "responses": {"error": {"description": "Error", "content": {"application/json": {"schema": {"type": "object", "properties": {"error": {"type": "string"}}}}}}},
+    "schemas": {
+      "Rule": {
+        "type": "object",
+        "required": ["symbols", "condition"],
+        "properties": {
+          "rule_id": {"type": "string", "readOnly": true},
+          "name": {"type": "string"},
+          "symbols": {"type": "array", "minItems": 1, "items": {"type": "string"}, "example": ["EUR/USD", "BTC/USD"]},
+          "condition": {"$ref": "#/components/schemas/Condition"}
+        }
+      },
+      "Condition": {
+        "description": "Exactly one of: all, any, or a comparison. Nest to any depth up to 32.",
+        "oneOf": [
+          {"type": "object", "required": ["all"], "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}},
+          {"type": "object", "required": ["any"], "properties": {"any": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}},
+          {"type": "object", "required": ["left", "op", "right"], "properties": {
+            "left": {"$ref": "#/components/schemas/Operand"},
+            "op": {"type": "string", "enum": ["gt", "gte", "lt", "lte", "crosses_above", "crosses_below"]},
+            "right": {"$ref": "#/components/schemas/Operand"}
+          }}
+        ]
+      },
+      "Operand": {
+        "oneOf": [
+          {"type": "object", "required": ["value"], "properties": {"value": {"type": "number"}}},
+          {"type": "object", "required": ["price"], "properties": {"price": {"type": "object", "maxProperties": 0}}},
+          {"type": "object", "required": ["indicator"], "properties": {"indicator": {
+            "type": "object", "required": ["name", "interval"],
+            "description": "sma, ema, rsi, macd, bbands and roc work on every interval. Other provider indicators work with 1day only. macd output: macd, macd_signal, macd_hist. bbands output: middle_band, upper_band, lower_band.",
+            "properties": {
+              "name": {"type": "string"},
+              "interval": {"type": "string", "enum": ["1min", "5min", "15min", "30min", "1h", "1day"]},
+              "time_period": {"type": "integer"}, "fast_period": {"type": "integer"}, "slow_period": {"type": "integer"},
+              "signal_period": {"type": "integer"}, "sd": {"type": "number"}, "output": {"type": "string"}
+            }}}},
+          {"type": "object", "required": ["field"], "properties": {"field": {"type": "string", "description": "<endpoint>.<path in its response>; a number is an array index", "example": "earnings.earnings.0.surprise_prc"}}}
+        ]
+      }
+    }
+  }
+}

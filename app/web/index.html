@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market alerts</title>
+<style>
+:root{color-scheme:light dark;--line:#8884;--accent:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;padding:16px;max-width:1100px;margin:auto}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+main{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+section{border:1px solid var(--line);border-radius:10px;padding:14px}
+h1{font-size:20px}h2{font-size:15px;margin:0 0 10px}
+input,select,button{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+button{cursor:pointer}button.go{background:var(--accent);color:#fff;border:0}
+.row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.row input.n{width:90px}
+ul{list-style:none;padding:0;margin:0;max-height:60vh;overflow:auto}
+li{border-top:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:8px}
+small{opacity:.65;display:block}
+#error{color:#dc2626;min-height:1.4em}
+.new{animation:flash 2s}@keyframes flash{from{background:#2563eb44}}
+</style>
+<header><h1>Market alerts</h1><label>Trader <input id="user" size="14"></label></header>
+<main>
+<section>
+  <h2>New alert</h2>
+  <div class="row"><input id="symbols" placeholder="Symbols: BTC/USD, EUR/USD" style="flex:1"></div>
+  <div id="conditions"></div>
+  <div class="row">
+    <button id="add" type="button">+ condition</button>
+    <select id="join"><option value="all">all must hold</option><option value="any">any may hold</option></select>
+  </div>
+  <div class="row"><input id="name" placeholder="Name (optional)" style="flex:1"><button class="go" id="create">Create alert</button></div>
+  <div id="error"></div>
+</section>
+<section><h2>Active rules</h2><ul id="rules"></ul></section>
+<section><h2>Fired</h2><ul id="alerts"></ul></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const select = (values, cls) => el("select", {className: cls}, ...values.map(v => el("option", {value: v[0], textContent: v[1]})));
+const operators = [["crosses_above","crosses above"],["crosses_below","crosses below"],["gt",">"],["gte",">="],["lt","<"],["lte","<="]];
+const kinds = [["price","price"],["rsi","RSI"],["sma","SMA"],["ema","EMA"],["macd","MACD"],["bbands","Bollinger"],["roc","change %"]];
+const intervals = [["1min","1 min"],["5min","5 min"],["1h","1 hour"],["1day","1 day"]];
+
+function operandEditor(withValue) {
+  const kind = select(withValue ? [["value","number"], ...kinds] : kinds, "kind");
+  const value = el("input", {className: "n value", type: "number", step: "any", placeholder: "number"});
+  const interval = select(intervals, "interval");
+  const period = el("input", {className: "n period", type: "number", min: 1, placeholder: "period"});
+  const show = () => {
+    value.hidden = kind.value !== "value";
+    interval.hidden = period.hidden = kind.value === "value" || kind.value === "price";
+  };
+  kind.onchange = show;
+  show();
+  const box = el("span", {}, kind, value, interval, period);
+  box.read = () => {
+    if (kind.value === "value") return {value: Number(value.value)};
+    if (kind.value === "price") return {price: {}};
+    const indicator = {name: kind.value, interval: interval.value};
+    if (period.value && kind.value !== "macd") indicator.time_period = Number(period.value);
+    return {indicator};
+  };
+  return box;
+}
+
+function addCondition() {
+  const left = operandEditor(false), op = select(operators), right = operandEditor(true);
+  const row = el("div", {className: "row"}, left, op, right,
+    el("button", {type: "button", textContent: "×", title: "Remove", onclick: () => row.remove()}));
+  row.read = () => ({left: left.read(), op: op.value, right: right.read()});
+  $("conditions").append(row);
+}
+
+const base = () => "users/" + encodeURIComponent($("user").value || "demo");
+
+function describe(node) {
+  if (node.all) return node.all.map(describe).join(" and ");
+  if (node.any) return "(" + node.any.map(describe).join(" or ") + ")";
+  const side = o => "value" in o ? o.value : "price" in o ? "price" : o.field ? o.field :
+    [o.indicator.name.toUpperCase(), o.indicator.time_period, o.indicator.interval].filter(Boolean).join(" ");
+  return `${side(node.left)} ${(operators.find(o => o[0] === node.op) || [0, node.op])[1]} ${side(node.right)}`;
+}
+
+async function call(path, options) {
+  const response = await fetch(path, options);
+  const body = response.status === 204 ? null : await response.json();
+  if (!response.ok) throw new Error(body.error);
+  return body;
+}
+
+let seen = null;
+async function refresh() {
+  try {
+    const [{rules}, {alerts}] = await Promise.all([call(base() + "/rules"), call(base() + "/alerts")]);
+    const names = new Map(rules.map(r => [r.rule_id, r.name || describe(r.condition)]));
+    $("rules").replaceChildren(...rules.reverse().map(r => el("li", {},
+      el("span", {}, names.get(r.rule_id), el("small", {textContent: `${r.symbols.join(", ")} · ${describe(r.condition)}`})),
+      el("button", {textContent: "Delete", onclick: async () => { await call(`${base()}/rules/${r.rule_id}`, {method: "DELETE"}); refresh(); }}))));
+    $("alerts").replaceChildren(...alerts.slice(-100).reverse().map(a => el("li",
+      {className: seen && !seen.has(a.alert_id) ? "new" : ""},
+      el("span", {}, `${a.symbol} · ${names.get(a.rule_id) || "deleted rule"}`,
+        el("small", {textContent: Object.entries(a.values).map(([k, v]) => `${k} ${+v.toFixed(6)}`).join(" · ")})),
+      el("small", {textContent: new Date(a.triggered_at).toLocaleTimeString()}))));
+    seen = new Set(alerts.map(a => a.alert_id));
+  } catch (e) { $("error").textContent = e.message; }
+}
+
+$("add").onclick = addCondition;
+$("create").onclick = async () => {
+  $("error").textContent = "";
+  const parts = [...$("conditions").children].map(row => row.read());
+  try {
+    await call(base() + "/rules", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+      name: $("name").value,
+      symbols: $("symbols").value.split(",").map(s => s.trim()).filter(Boolean),
+      condition: parts.length === 1 ? parts[0] : {[$("join").value]: parts},
+    })});
+    refresh();
+  } catch (e) { $("error").textContent = e.message; }
+};
+$("user").value = localStorage.user || "demo";
+$("user").onchange = () => { localStorage.user = $("user").value; seen = null; refresh(); };
+addCondition();
+(async function loop() { await refresh(); setTimeout(loop, 1000); })();
+</script>
+</html>
