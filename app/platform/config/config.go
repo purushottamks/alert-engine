@@ -20,6 +20,11 @@ type Config struct {
 	CreditsPerMinute int
 	FeedSymbolLimit  int
 	Feed             bool
+
+	// The assistant is off unless all three are set.
+	AzureEndpoint   string
+	AzureDeployment string
+	AzureKey        string
 }
 
 // Load reads envFile, if it exists, and then the environment, which wins.
@@ -33,6 +38,10 @@ func Load(envFile string) (Config, error) {
 		APIKey:    os.Getenv("TWELVEDATA_API_KEY"),
 		EvalToken: os.Getenv("EVAL_TOKEN"),
 		Feed:      text("FEED", "on") != "off",
+
+		AzureEndpoint:   os.Getenv("AZURE_OPENAI_ENDPOINT"),
+		AzureDeployment: os.Getenv("AZURE_OPENAI_DEPLOYMENT"),
+		AzureKey:        os.Getenv("AZURE_OPENAI_KEY"),
 	}
 	var errCredits, errLimit error
 	c.CreditsPerMinute, errCredits = number("CREDITS_PER_MINUTE", 610)

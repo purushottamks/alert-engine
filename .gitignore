@@ -5,3 +5,4 @@ bin/
 ai-transcripts/
 *.exe
 state.json
+.claude/

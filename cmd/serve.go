@@ -15,6 +15,9 @@ import (
 
 	alertcontroller "alertengine/app/alert/controller"
 	alertrepository "alertengine/app/alert/repository"
+	assistantcontroller "alertengine/app/assistant/controller"
+	"alertengine/app/assistant/openai"
+	assistantservice "alertengine/app/assistant/service"
 	dailycontroller "alertengine/app/daily/controller"
 	dailyservice "alertengine/app/daily/service"
 	enginecontroller "alertengine/app/engine/controller"
@@ -89,6 +92,12 @@ func serve(ctx context.Context, settings config.Config) error {
 	dailycontroller.New(rules, daily).Register(router)
 	enginecontroller.New(engine, settings.EvalToken).Register(router)
 	web.Register(router)
+	if settings.AzureEndpoint != "" && settings.AzureDeployment != "" && settings.AzureKey != "" {
+		model := openai.New(settings.AzureEndpoint, settings.AzureDeployment, settings.AzureKey)
+		assistantcontroller.New(assistantservice.New(model, assistantservice.Platform{
+			Rules: rules, Alerts: alertrepository.New(db), Backtester: daily, Prices: market,
+		})).Register(router)
+	}
 
 	workers, stopWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup

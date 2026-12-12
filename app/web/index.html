@@ -3,217 +3,308 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Market alerts</title>
-<style>
-:root{color-scheme:light dark;--line:#8884;--accent:#2563eb}
-*{box-sizing:border-box}
-body{margin:0;font:15px/1.45 system-ui,sans-serif;padding:16px;max-width:1100px;margin:auto}
-header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-main{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
-section{border:1px solid var(--line);border-radius:10px;padding:14px}
-h1{font-size:20px}h2{font-size:15px;margin:0 0 10px}
-input,select,button{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
-button{cursor:pointer}button.go{background:var(--accent);color:#fff;border:0}
-.row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
-.row input.n{width:90px}
-ul{list-style:none;padding:0;margin:0;max-height:60vh;overflow:auto}
-li{border-top:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:8px}
-small{opacity:.65;display:block}
-#error{color:#dc2626;min-height:1.4em}
-.chip{padding:2px 8px;border-radius:99px;font-size:13px}
-#preview{font-size:13px;opacity:.75;min-height:1.4em;margin-bottom:8px}
-.actions{display:flex;gap:6px;align-items:flex-start}
-.empty{opacity:.6}
-.new{animation:flash 2s}@keyframes flash{from{background:#2563eb44}}
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.34.1/dist/tabler-icons.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  @theme { --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif; --font-display: "Sora", ui-sans-serif, sans-serif; }
+  h1,h2,h3 { font-family: var(--font-display); }
+  * { scrollbar-width: thin; scrollbar-color: #93b4f5 transparent; }
+  *:hover { scrollbar-color: #175CFF transparent; }
+  @keyframes copilot-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-9px)} }
+  .animate-copilot-float { animation: copilot-float 2.2s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .animate-copilot-float,.animate-bounce,.animate-ping { animation: none; } }
+  @utility card { @apply min-h-0 rounded-2xl border border-white/70 bg-white/95 p-5 shadow-[0_8px_40px_rgba(30,27,75,0.1)] ring-1 ring-white/70; }
+  @utility field { @apply w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none focus:border-blue-300 focus:ring-2 focus:ring-blue-100; }
+  @utility chip { @apply rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:text-[#1e1b4b]; }
+  @utility primary { @apply rounded-xl bg-[#175CFF] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-[#0047E5] transition-colors disabled:opacity-40; }
+  @utility soft { @apply rounded-full bg-[#f0f5ff] text-blue-600 px-5 py-2.5 font-bold text-sm hover:bg-blue-100 transition-colors; }
+  @utility title { @apply mb-3 flex items-center gap-2 text-sm font-bold text-[#1e1b4b]; }
+  @utility icon { @apply grid h-6 w-6 place-items-center rounded-lg bg-blue-50 text-blue-600; }
+  @utility pill { @apply flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-700 shadow-sm hover:border-blue-400; }
+  @utility mini { @apply w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[13px] font-semibold text-slate-900 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100; }
+  @utility step { @apply mb-2 text-xs font-bold uppercase tracking-wider text-[#1e1b4b]; }
+  @utility heading { @apply flex items-center gap-2.5 font-bold text-[#1e1b4b]; }
 </style>
-<header><h1>Market alerts</h1><div class="row" style="margin:0;align-items:center"><button id="notify" type="button">Notify me</button><label>Trader <input id="user" size="14"></label></div></header>
-<main>
-<section>
-  <h2>New alert</h2>
-  <div class="row"><input id="symbols" placeholder="Symbols: BTC/USD, EUR/USD" style="flex:1"></div>
-  <div class="row" id="chips"></div>
-  <div class="row" id="templates"><small>Start from:</small></div>
-  <div id="conditions"></div>
-  <div class="row">
-    <button id="add" type="button">+ condition</button>
-    <button id="news" type="button">News alert instead</button>
-    <select id="join"><option value="all">all must hold</option><option value="any">any may hold</option></select>
+
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col gap-3 p-4 bg-[url('assets/bg6.webp')] bg-cover bg-center bg-fixed font-sans text-slate-800">
+
+
+<main class="flex-1 min-h-0 grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
+
+<div id="builder" class="card flex flex-col overflow-hidden p-0!">
+    <div class="heading justify-between border-b border-slate-200 px-5 py-2.5 text-lg">New alert rule<a href="about.html" target="_blank" rel="noopener" class="group relative flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 px-4 py-2 font-sans text-[13px] font-bold text-white shadow-lg shadow-indigo-500/40 transition hover:scale-[1.03]"><i class="ti ti-book" aria-hidden="true"></i>Product overview &amp; details<i class="ti ti-arrow-right transition group-hover:translate-x-1" aria-hidden="true"></i></a></div>
+    <div class="grid min-h-0 flex-1 content-start gap-x-6 gap-y-4 overflow-y-auto px-5 py-4 md:grid-cols-[5fr_8fr] md:content-stretch md:grid-rows-[auto_1fr]">
+      <div class="space-y-5">
+      <section>
+        <h3 class="title"><span class="icon"><i class="ti ti-world " aria-hidden="true"></i></span>1. Markets</h3>
+        <div id="symbols" class="flex flex-wrap gap-2"></div>
+        <button id="more" type="button" class="pill mt-2 text-slate-600"><i class="ti ti-plus " aria-hidden="true"></i> Add another symbol</button>
+        <input id="custom" class="field mt-2" placeholder="e.g. SOL/USD, then Enter" hidden>
+      </section>
+      <section><h3 class="title"><span class="icon"><i class="ti ti-pencil " aria-hidden="true"></i></span>3. Alert details <span class="text-xs font-medium text-slate-500">(optional)</span></h3><input id="name" class="field" placeholder="Name, e.g. Bitcoin breakout"></section>
+      </div>
+      <section class="min-w-0 md:border-l md:border-slate-200 md:pl-6">
+        <h3 class="title"><span class="icon"><i class="ti ti-adjustments " aria-hidden="true"></i></span>2. Conditions</h3>
+        <div class="mb-3 flex flex-wrap items-center gap-2"><span class="text-xs font-bold text-slate-600"><i class="ti ti-bolt " aria-hidden="true"></i> Quick presets</span><span id="templates" class="contents"></span></div>
+        <div id="conditions" class="space-y-2"></div>
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <button id="add" type="button" class="pill justify-center"><i class="ti ti-plus " aria-hidden="true"></i> Add condition</button>
+          <button id="addGroup" type="button" class="pill justify-center"><i class="ti ti-folder-plus " aria-hidden="true"></i> Add group (OR)</button>
+        </div>
+      </section>
+      <form id="plain" class="self-end space-y-3 md:col-span-2">
+        <div class="flex items-center gap-3 text-xs font-semibold text-slate-500">
+          <span class="h-px flex-1 bg-slate-200"></span><label for="plainText">or write it in plain English</label><span class="h-px flex-1 bg-slate-200"></span>
+        </div>
+        <div class="flex items-center gap-2 rounded-xl border border-slate-300 bg-white p-1 pl-3 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
+          <input id="plainText" class="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-slate-900 outline-none placeholder:text-slate-500" maxlength="2000" autocomplete="off" placeholder="Tell me when gold drops below 2500">
+          <button class="whitespace-nowrap rounded-lg bg-blue-50 px-4 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"><i class="ti ti-sparkles " aria-hidden="true"></i> Ask</button>
+        </div>
+      </form>
+    </div>
+    <div class="space-y-3 border-t border-slate-200 bg-slate-50 px-5 py-4">
+      <p id="sentence" class="rounded-lg border-l-4 border-blue-600 bg-white px-3 py-2 text-[15px] font-semibold leading-snug text-[#1e1b4b]"></p>
+      <div class="flex gap-3"><button id="try" type="button" class="rounded-xl border-2 border-blue-600 bg-white px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">Test on last 30 days</button><button id="create" type="button" class="primary flex-1">Create rule</button></div>
+      <p id="msg" class="text-sm font-semibold text-amber-700 empty:hidden"></p>
+    </div>
   </div>
-  <div class="row"><input id="name" placeholder="Name (optional)" style="flex:1"><button class="go" id="create">Create alert</button></div>
-  <div id="preview"></div>
-  <div id="error" role="alert"></div>
-</section>
-<section><h2>Active rules</h2><ul id="rules"></ul></section>
-<section><h2>Fired</h2><ul id="alerts"></ul></section>
+
+  <div class="flex min-h-0 flex-col gap-3">
+  <section class="card flex h-64 flex-col p-4! lg:h-auto lg:flex-[2]">
+    <div class="mb-2 flex items-center gap-1">
+      <button type="button" class="tab rounded-lg px-3 py-1.5 text-sm font-bold" data-tab="alerts"><i class="ti ti-bolt " aria-hidden="true"></i> Fired <span id="firedCount"></span></button>
+      <button type="button" class="tab rounded-lg px-3 py-1.5 text-sm font-bold" data-tab="rules"><i class="ti ti-eye " aria-hidden="true"></i> Watching <span id="ruleCount"></span></button>
+      <span class="flex-1"></span>
+    </div>
+    <div id="alerts" class="min-h-0 flex-1 overflow-y-auto"></div>
+    <div id="rules" class="min-h-0 flex-1 overflow-y-auto" hidden></div>
+  </section>
+
+  <section id="chat" class="card flex h-[480px] min-h-0 flex-col lg:h-auto lg:flex-[3] overflow-hidden p-0!">
+<div class="flex shrink-0 items-center gap-3 border-b border-white/60 bg-white/62 px-5 py-3">
+      <img src="assets/copilot_avatar.webp" alt="" class="h-[38px] w-[38px] object-contain drop-shadow-[0_4px_10px_rgba(79,70,229,0.25)]">
+      <div><h2 class="flex-1 text-[15px] font-bold leading-tight text-[#1e1b4b]">Alert Assistant</h2></div>
+    </div>
+    <div id="scroll" class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div id="welcome" class="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center gap-3 text-center">
+        <h3 class="text-base font-bold text-[#1e1b4b]">Ask me anything about your alerts</h3>
+        <div id="suggest" class="grid w-full grid-cols-2 gap-2"></div>
+      </div>
+      <div id="log" class="mx-auto max-w-3xl space-y-5" aria-live="polite"></div>
+    </div>
+    <form id="say" class="shrink-0 border-t border-white/70 bg-white/60 p-3">
+      <div class="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/80 bg-white/95 p-2 shadow-sm focus-within:border-blue-300 focus-within:ring-2 focus-within:ring-blue-100">
+        <input id="text" autocomplete="off" placeholder="Ask or set an alert…" maxlength="2000" class="min-h-[44px] flex-1 bg-transparent px-3 text-[14px] outline-none placeholder:text-slate-500">
+        <button class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25"><i class="ti ti-send " aria-hidden="true"></i></button>
+      </div>
+    </form>
+  </section>
+  </div>
 </main>
+
 <script>
 const $ = id => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
-const select = (values, cls) => el("select", {className: cls}, ...values.map(v => el("option", {value: v[0], textContent: v[1]})));
-const operators = [["crosses_above","crosses above"],["crosses_below","crosses below"],["gt",">"],["gte",">="],["lt","<"],["lte","<="]];
-const kinds = [["price","price"],["rsi","RSI"],["sma","SMA"],["ema","EMA"],["macd","MACD"],["bbands","Bollinger"],["roc","change %"]];
-const intervals = [["1min","1 min"],["5min","5 min"],["1h","1 hour"],["1day","1 day"]];
+const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); n.className = cls; n.append(...kids); return n; };
+const btn = (cls, label, onclick) => { const b = el("button", cls, label); b.type = "button"; b.onclick = onclick; return b; };
+const ops = {crosses_above:"crosses above", crosses_below:"crosses below", gt:"is above", gte:"is at least", lt:"is below", lte:"is at most"};
+const kinds = {price:"Price", rsi:"RSI", sma:"SMA", ema:"EMA", macd:"MACD", bbands:"Bollinger", roc:"Change %"};
+const options = map => { const s = el("select", "field"); for (const [v, t] of Object.entries(map)) s.add(new Option(t, v)); return s; };
+const msg = t => $("msg").textContent = t;
+const empty = text => el("p", "py-8 text-center text-sm text-slate-600", text);
 
-function operandEditor(withValue) {
-  const kind = select(withValue ? [["value","number"], ...kinds] : kinds, "kind");
-  const value = el("input", {className: "n value", type: "number", step: "any", placeholder: "number"});
-  const interval = select(intervals, "interval");
-  const period = el("input", {className: "n period", type: "number", min: 1, placeholder: "period"});
-  const show = () => {
-    value.hidden = kind.value !== "value";
-    interval.hidden = period.hidden = kind.value === "value" || kind.value === "price";
-  };
-  kind.onchange = show;
-  show();
-  const box = el("span", {}, kind, value, interval, period);
-  box.read = () => {
-    if (kind.value === "value") return {value: Number(value.value)};
-    if (kind.value === "price") return {price: {}};
-    const indicator = {name: kind.value, interval: interval.value};
-    if (period.value && kind.value !== "macd") indicator.time_period = Number(period.value);
-    return {indicator};
-  };
+/* ---------- rule builder ---------- */
+const chosen = new Set(["BTC/USD"]);
+const chipClass = on => "flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-[13px] font-bold shadow-sm transition-colors " + (on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-blue-400");
+const badges = {"BTC/USD": ["btc","bg-transparent"], "ETH/USD": ["eth","bg-indigo-500"], "EUR/USD": ["eur","bg-blue-800"], "GBP/USD": ["gbp","bg-rose-600"], "USD/JPY": ["usd","bg-emerald-600"], "AAPL": ["aapl","bg-slate-900"]};
+// A round symbol icon; symbols without an image show their first letter.
+function coin(symbol, size) {
+  const [name, colour] = badges[symbol] ?? [null, "bg-sky-600"];
+  const box = el("span", `grid shrink-0 place-items-center overflow-hidden rounded-full font-bold text-white ${size} ${colour}`);
+  if (!name) { box.textContent = symbol[0]; return box; }
+  const img = el("img", name === "btc" ? "h-full w-full" : "max-h-[60%] max-w-[60%]");
+  img.src = `assets/${name}.png`; img.alt = ""; box.append(img);
   return box;
 }
-
-function addCondition(preset) {
-  const left = operandEditor(false), op = select(operators), right = operandEditor(true);
-  const row = el("div", {className: "row"}, left, op, right,
-    el("button", {type: "button", textContent: "×", title: "Remove", onclick: () => row.remove()}));
-  row.read = () => ({left: left.read(), op: op.value, right: right.read()});
-  if (preset) preset(left, op, right);
-  $("conditions").append(row);
+function addSymbol(s) {
+  const b = btn(chipClass(chosen.has(s)), s, () => { chosen.has(s) ? chosen.delete(s) : chosen.add(s); b.className = chipClass(chosen.has(s)); sentence(); });
+  b.prepend(coin(s, "h-5 w-5 text-[11px]"));
+  b.dataset.symbol = s;
+  $("symbols").append(b);
 }
-
-// Fills one operand editor: kind, then the number or the interval and period.
-function setOperand(box, kind, a, b) {
-  const [select_, value, interval, period] = box.children;
-  select_.value = kind;
-  select_.onchange();
-  if (kind === "value") value.value = a ?? "";
-  else if (kind !== "price") { interval.value = a; period.value = b ?? ""; }
+["BTC/USD","ETH/USD","EUR/USD","GBP/USD","USD/JPY","AAPL"].forEach(addSymbol);
+$("more").onclick = () => { $("custom").hidden = false; $("more").hidden = true; $("custom").focus(); };
+$("custom").addEventListener("keydown", e => {
+  const s = $("custom").value.trim().toUpperCase();
+  if (e.key !== "Enter" || !s) return;
+  if (![...$("symbols").children].some(b => b.dataset.symbol === s)) { chosen.add(s); addSymbol(s); }
+  $("custom").value = ""; $("custom").hidden = true; $("more").hidden = false; sentence();
+});
+function operand(allowNumber) {
+  const kind = el("select", "mini");
+  for (const [v, t] of Object.entries(allowNumber ? {value: "Number", ...kinds} : kinds)) kind.add(new Option(t, v));
+  const value = el("input", "mini"); value.type = "number"; value.step = "any"; value.placeholder = "value"; value.setAttribute("aria-label", "Number");
+  const interval = el("select", "mini");
+  for (const [v, t] of Object.entries({"1min":"1 min", "5min":"5 min", "1h":"1 hour", "1day":"1 day"})) interval.add(new Option(t, v));
+  const show = () => { value.hidden = kind.value !== "value"; interval.hidden = ["value","price"].includes(kind.value); };
+  kind.addEventListener("change", show); show();
+  return {kind, value, interval, show,
+    read: () => kind.value === "value" ? {value: value.value === "" ? null : Number(value.value)} : kind.value === "price" ? {price: {}} : {indicator: {name: kind.value, interval: interval.value}}};
 }
-
-const templates = {
-  "Price breakout": [["price", "crosses_above", "value"]],
-  "Oversold (RSI)": [["rsi", "lt", "value", 30]],
-  "Trend cross": [["price", "crosses_above", "sma"]],
-  "Big move": [["roc", "gt", "value", 1]],
-};
-
-function apply(rows) {
-  $("conditions").replaceChildren();
-  for (const [left, op, right, number] of rows) addCondition((l, o, r) => {
-    setOperand(l, left, "5min", left === "rsi" ? 14 : left === "roc" ? 12 : "");
-    o.value = op;
-    if (right === "value") setOperand(r, "value", number);
-    else setOperand(r, right, "5min", 20);
+// Conditions live in groups: each group is AND or OR inside, and groups are joined by OR.
+const groups = [];
+function addGroup() {
+  const join = el("select", "rounded-lg bg-blue-600 px-2 py-0.5 text-xs font-bold text-white outline-none");
+  join.add(new Option("AND", "all")); join.add(new Option("OR", "any")); join.setAttribute("aria-label", "How these conditions combine");
+  const list = el("div", "ml-3 space-y-2 border-l-2 border-blue-200 py-2 pl-3");
+  const or = el("p", "text-center text-xs font-bold text-blue-700", "— OR —");
+  const group = {join, list, rows: [], box: null, or};
+  group.box = el("div", "space-y-1", or, join, list);
+  groups.push(group); $("conditions").append(group.box);
+  return group;
+}
+function addCondition(left = "price", op = "crosses_above", right = "value", number = "", interval = "5min", group = groups.at(-1)) {
+  group ??= addGroup();
+  const l = operand(false), r = operand(true), o = el("select", "mini");
+  for (const [v, t] of Object.entries(ops)) o.add(new Option(t, v));
+  l.kind.value = left; r.kind.value = right; o.value = op; r.value.value = number;
+  l.interval.value = r.interval.value = interval; l.show(); r.show();
+  const row = {read: () => ({left: l.read(), op: o.value, right: r.read()})};
+  const remove = btn("remove self-start rounded-lg px-1.5 py-1.5 text-sm text-slate-500 hover:bg-rose-50 hover:text-rose-600", el("i", "ti ti-trash"), () => {
+    group.rows.splice(group.rows.indexOf(row), 1); line.remove();
+    if (!group.rows.length) { group.box.remove(); groups.splice(groups.indexOf(group), 1); }
+    tidy();
   });
-  preview();
+  remove.setAttribute("aria-label", "Remove condition");
+  const line = el("div", "relative grid grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,7fr)_auto] items-start gap-1.5 before:absolute before:-left-[17px] before:top-3.5 before:h-2 before:w-2 before:rounded-full before:bg-blue-600",
+    el("div", "space-y-1.5", l.kind, l.interval), o,
+    el("div", "flex gap-1.5", r.kind, r.value, r.interval), remove);
+  group.rows.push(row); group.list.append(line); tidy();
 }
-
+function reset() { groups.length = 0; $("conditions").replaceChildren(); }
+function tidy() {
+  const total = groups.reduce((n, g) => n + g.rows.length, 0);
+  groups.forEach((g, i) => g.or.hidden = i === 0);
+  for (const b of $("conditions").querySelectorAll(".remove")) b.hidden = total < 2;
+  sentence();
+}
 function draft() {
-  const parts = [...$("conditions").children].map(row => row.read());
-  return parts.length === 1 ? parts[0] : {[$("join").value]: parts};
+  const parts = groups.map(g => g.rows.length === 1 ? g.rows[0].read() : {[g.join.value]: g.rows.map(r => r.read())});
+  return parts.length === 1 ? parts[0] : {any: parts};
 }
-const symbolList = () => $("symbols").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
-
-function preview() {
-  const symbols = symbolList();
-  $("preview").textContent = symbols.length && $("conditions").children.length ?
-    `Alert me on ${symbols.join(", ")} when ${describe(draft())}` : "";
+function describe(n) {
+  if (n.news) return "fresh news appears";
+  if (n.all) return n.all.map(describe).join(" and ");
+  if (n.any) return "(" + n.any.map(describe).join(" or ") + ")";
+  const side = o => "value" in o ? o.value ?? "…" : "price" in o ? "price" : o.field ?? `${kinds[o.indicator.name] ?? o.indicator.name} (${o.indicator.interval})`;
+  return `${side(n.left)} ${ops[n.op]} ${side(n.right)}`;
 }
-
-const base = () => "users/" + encodeURIComponent($("user").value || "demo");
-
-function describe(node) {
-  if (node.news) return node.news.contains ? `news mentioning "${node.news.contains}"` : "any fresh news";
-  if (node.all) return node.all.map(describe).join(" and ");
-  if (node.any) return "(" + node.any.map(describe).join(" or ") + ")";
-  const side = o => "value" in o ? o.value : "price" in o ? "price" : o.field ? o.field :
-    [o.indicator.name.toUpperCase(), o.indicator.time_period, o.indicator.interval].filter(Boolean).join(" ");
-  return `${side(node.left)} ${(operators.find(o => o[0] === node.op) || [0, node.op])[1]} ${side(node.right)}`;
+function sentence() {
+  $("sentence").textContent = chosen.size && groups.length ? `Tell me when ${describe(draft())} on ${[...chosen].join(", ")}.` : "Pick a symbol and a condition.";
 }
+const presetClass = on => "rounded-full border px-3 py-1 text-xs font-bold " + (on ? "border-blue-200 bg-blue-100 text-blue-800" : "border-slate-200 bg-white text-slate-700 hover:border-blue-400");
+for (const [name, args] of Object.entries({
+  "Breakout": ["price","crosses_above","value",48000], "Oversold": ["rsi","lt","value",30],
+  "Trend cross": ["price","crosses_above","sma"], "Daily dip": ["rsi","lt","value",35,"1day"]})) {
+  const preset = btn(presetClass(false), name, () => {
+    reset(); addCondition(...args);
+    for (const p of $("templates").children) p.className = presetClass(p === preset);
+  });
+  $("templates").append(preset);
+}
+$("add").onclick = () => addCondition();
+$("addGroup").onclick = () => addCondition("price", "crosses_above", "value", "", "5min", addGroup());
+$("builder").addEventListener("input", sentence);
 
-async function call(path, options) {
-  const response = await fetch(path, options);
-  const body = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error(body.error);
+/* ---------- API ---------- */
+const trader = new URLSearchParams(location.search).get("user") || "demo";
+const path = (user = trader) => "/users/" + encodeURIComponent(user);
+async function call(url, opts) {
+  const r = await fetch(url, opts);
+  const body = r.status === 204 ? null : await r.json();
+  if (!r.ok) throw new Error(body?.error ?? r.status);
   return body;
 }
-
-const results = new Map();
-// Only price and daily data have a daily history to replay.
-const backtestable = node => node.news ? false : node.all || node.any ? (node.all || node.any).every(backtestable) :
-  [node.left, node.right].every(o => !o.indicator || o.indicator.interval === "1day");
-
-async function backtest(rule) {
-  try {
-    const {alerts} = await call(`${base()}/rules/${rule.rule_id}/backtest?days=30`);
-    results.set(rule.rule_id, `${alerts.length} in 30d`);
-    $("error").textContent = alerts.length ? "Would have fired: " + alerts.slice(-8).map(a => `${a.symbol} ${a.triggered_at}`).join(", ") : "Would not have fired in the last 30 days.";
-  } catch (e) { $("error").textContent = e.message; }
-  refresh();
+function formRule() {
+  const condition = draft();
+  if (/"value":null/.test(JSON.stringify(condition))) throw new Error("Enter a number to compare to.");
+  return {name: $("name").value, symbols: [...chosen], condition};
 }
+const post = (rule, user) => call(path(user) + "/rules", {method: "POST", body: JSON.stringify(rule)});
+async function replay(rule) {
+  const scratch = trader + "-preview";
+  const {rule_id} = await post(rule, scratch);
+  try {
+    const {alerts} = await call(`${path(scratch)}/rules/${rule_id}/backtest?days=30`);
+    return alerts.length ? `Would have fired ${alerts.length}× — ${alerts.slice(-4).map(a => `${a.symbol} ${a.triggered_at.slice(5)}`).join(", ")}` : "Would not have fired in the last 30 days.";
+  } finally { await call(`${path(scratch)}/rules/${rule_id}`, {method: "DELETE"}); }
+}
+$("create").onclick = async () => { try { msg(""); await post(formRule()); msg("Rule created."); refresh(); } catch (e) { msg(e.message); } };
+$("try").onclick = async () => { try { msg("Replaying the last 30 days…"); msg(await replay(formRule())); } catch (e) { msg(e.message); } };
 
-let seen = null;
+/* ---------- live panels (only real data) ---------- */
+const row = (symbol, label, sub, ...right) => el("div", "flex items-center gap-3 border-b border-slate-100 px-1 py-2.5 last:border-0 hover:bg-slate-50",
+  coin(symbol, "h-8 w-8 text-sm ring-4 ring-blue-50"), el("div", "min-w-0 flex-1", el("p", "truncate text-[13px] font-bold text-[#1e1b4b]", label), el("p", "truncate text-xs text-slate-500", sub)), ...right);
+function alertRow(a, names) {
+  const values = Object.entries(a.values).map(([k, v]) => el("span", "whitespace-nowrap rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700",
+    typeof v === "number" ? `${kinds[k] ?? k}: ${v.toLocaleString("en-US", {maximumFractionDigits: 5})}` : String(v)));
+  const when = new Date(a.triggered_at).toLocaleString("en-US", {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit"});
+  return row(a.symbol, `${a.symbol} · ${names.get(a.rule_id) ?? "deleted rule"}`, when, el("div", "flex flex-col items-end gap-1", ...values));
+}
 async function refresh() {
   try {
-    const [{rules}, {alerts}] = await Promise.all([call(base() + "/rules"), call(base() + "/alerts")]);
+    const [{rules}, {alerts}] = await Promise.all([call(path() + "/rules"), call(path() + "/alerts")]);
     const names = new Map(rules.map(r => [r.rule_id, r.name || describe(r.condition)]));
-    $("rules").replaceChildren(...rules.reverse().map(r => el("li", {},
-      el("span", {}, names.get(r.rule_id), el("small", {textContent: `${r.symbols.join(", ")} · ${describe(r.condition)}`})),
-      el("span", {className: "actions"},
-        ...(backtestable(r.condition) ? [el("button", {textContent: results.get(r.rule_id) ?? "Test 30d", onclick: () => backtest(r)})] : []),
-        el("button", {textContent: "Delete", onclick: async () => { await call(`${base()}/rules/${r.rule_id}`, {method: "DELETE"}); refresh(); }})))));
-    if (!rules.length) $("rules").append(el("li", {className: "empty"}, "No rules yet. Pick a template to start."));
-    if (seen && Notification?.permission === "granted")
-      for (const a of alerts.filter(a => !seen.has(a.alert_id)).slice(-3))
-        new Notification(`${a.symbol}: ${names.get(a.rule_id) || "alert"}`);
-    $("alerts").replaceChildren(...alerts.slice(-100).reverse().map(a => el("li",
-      {className: seen && !seen.has(a.alert_id) ? "new" : ""},
-      el("span", {}, `${a.symbol} · ${names.get(a.rule_id) || "deleted rule"}`,
-        el("small", {textContent: a.values.title || Object.entries(a.values).map(([k, v]) => `${k} ${+Number(v).toFixed(6)}`).join(" · ")})),
-      el("small", {textContent: new Date(a.triggered_at).toLocaleTimeString()}))));
-    seen = new Set(alerts.map(a => a.alert_id));
-  } catch (e) { $("error").textContent = e.message; }
+    $("firedCount").textContent = alerts.length; $("ruleCount").textContent = rules.length;
+    const list = [...rules].reverse();
+    $("rules").replaceChildren(...(list.length ? list.map(r => row(r.symbols[0], names.get(r.rule_id), `${r.symbols.join(", ")} · ${describe(r.condition)}`,
+      btn("chip", el("i", "ti ti-x"), async () => { await call(`${path()}/rules/${r.rule_id}`, {method: "DELETE"}); refresh(); }))) : [empty("Create your first rule.")]));
+    $("alerts").replaceChildren(...(alerts.length ? alerts.slice(-60).reverse().map(a => alertRow(a, names)) : [empty("Nothing has fired yet.")]));
+  } catch (e) { console.warn("refresh failed, retrying", e); }
 }
 
-$("add").onclick = () => { addCondition(); preview(); };
-$("news").onclick = () => {
-  const contains = el("input", {placeholder: "containing (optional)"});
-  const row = el("div", {className: "row"}, "Alert on fresh news ", contains,
-    el("button", {type: "button", textContent: "×", title: "Remove", onclick: () => { row.remove(); addCondition(); }}));
-  row.read = () => ({news: contains.value ? {contains: contains.value} : {}});
-  $("conditions").replaceChildren(row);
-};
-$("create").onclick = async () => {
-  $("error").textContent = "";
+/* ---------- assistant: the server calls the model, which uses the platform's tools ---------- */
+const down = () => $("scroll").scrollTop = $("scroll").scrollHeight;
+function bot(...content) {
+  const face = el("img", "h-[30px] w-[30px] shrink-0 object-contain"); face.src = "assets/copilot_avatar.webp"; face.alt = "";
+  const node = el("div", "flex items-start gap-2.5", face, el("div", "min-w-0 max-w-[88%] rounded-2xl rounded-tl-md border border-white/70 bg-white/88 p-3.5 shadow-sm text-[13.5px] leading-relaxed text-slate-700 whitespace-pre-line", ...content));
+  $("log").append(node); down(); return node;
+}
+let turns = [], busy = false;
+const bubble = text => el("div", "flex justify-end", el("div", "max-w-[80%] rounded-2xl rounded-br-md bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-md shadow-blue-500/15", text));
+async function answer(text) {
+  if (busy) return;
+  busy = true;
+  $("welcome").hidden = true;
+  $("log").append(bubble(text));
+  const wait = bot(el("span", "inline-flex gap-1", ...[0, 150, 300].map(d => { const i = el("i", "h-1.5 w-1.5 animate-bounce rounded-full bg-blue-400"); i.style.animationDelay = d + "ms"; return i; })));
+  turns.push({role: "user", content: text});
   try {
-    await call(base() + "/rules", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
-      name: $("name").value,
-      symbols: symbolList(),
-      condition: draft(),
-    })});
-    refresh();
-  } catch (e) { $("error").textContent = e.message; }
-};
-$("user").value = localStorage.user || "demo";
-$("user").onchange = () => { localStorage.user = $("user").value; seen = null; refresh(); };
-for (const symbol of ["BTC/USD", "ETH/USD", "EUR/USD", "GBP/USD", "AAPL"])
-  $("chips").append(el("button", {type: "button", className: "chip", textContent: symbol, onclick: () => {
-    const list = symbolList();
-    $("symbols").value = (list.includes(symbol) ? list.filter(s => s !== symbol) : [...list, symbol]).join(", ");
-    preview();
-  }}));
-for (const [name, rows] of Object.entries(templates))
-  $("templates").append(el("button", {type: "button", className: "chip", textContent: name, onclick: () => apply(rows)}));
-$("notify").onclick = () => Notification?.requestPermission();
-document.querySelector("section").addEventListener("input", preview);
-addCondition();
-(async function loop() { await refresh(); setTimeout(loop, 1000); })();
+    const {reply, changed} = await call(path() + "/chat", {method: "POST", body: JSON.stringify({messages: turns.slice(-11)})});
+    turns.push({role: "assistant", content: reply.slice(0, 2000)});
+    bot(reply);
+    if (changed) { showTab("rules"); refresh(); }
+  } catch (e) { turns.pop(); bot(e.message); }
+  finally { wait.remove(); busy = false; down(); }
+}
+for (const prompt of ["Alert me when BTC crosses 100k", "What fired today?", "Test daily RSI under 35 on Apple", "What am I watching?"])
+  $("suggest").append(btn("rounded-xl border border-blue-200 bg-white px-3 py-2 text-left text-xs font-semibold text-[#1e1b4b] hover:border-blue-500", prompt, () => answer(prompt)));
+$("plain").onsubmit = e => { e.preventDefault(); const t = $("plainText").value.trim(); if (t && !busy) { $("plainText").value = ""; answer(t); } };
+$("say").onsubmit = e => { e.preventDefault(); const t = $("text").value.trim(); if (t) { $("text").value = ""; answer(t); } };
+
+function showTab(name) {
+  for (const b of document.querySelectorAll(".tab")) {
+    const on = b.dataset.tab === name;
+    b.className = "tab rounded-full px-4 py-1.5 text-[13px] font-bold " + (on ? "bg-blue-100 text-blue-800 shadow-sm" : "text-slate-600 hover:bg-blue-50");
+    $(b.dataset.tab).hidden = !on;
+  }
+}
+for (const b of document.querySelectorAll(".tab")) b.onclick = () => showTab(b.dataset.tab);
+showTab("alerts");
+addCondition("price", "crosses_above", "value", 48000);
+$("plainText").value = (new URLSearchParams(location.search).get("ask") ?? "").slice(0, 2000);
+if ($("plainText").value) $("plainText").focus();
+(async function loop() { await refresh(); setTimeout(loop, 1500); })();
 </script>
+</body>
 </html>

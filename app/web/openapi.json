@@ -40,6 +40,14 @@
         }
       }
     },
+    "/users/{user_id}/chat": {
+      "parameters": [{"$ref": "#/components/parameters/user"}],
+      "post": {
+        "summary": "Ask the assistant; it can list, create, test and delete this user's rules",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["messages"], "properties": {"messages": {"type": "array", "items": {"type": "object", "properties": {"role": {"type": "string", "enum": ["user", "assistant"]}, "content": {"type": "string"}}}}}}}}},
+        "responses": {"200": {"description": "reply, and whether a rule changed"}, "400": {"description": "bad body"}, "429": {"description": "rate limit"}, "502": {"description": "model unavailable"}}
+      }
+    },
     "/users/{user_id}/alerts": {
       "parameters": [{"$ref": "#/components/parameters/user"}],
       "get": {

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Building a market alert engine that fires once · Market alerts</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.34.1/dist/tabler-icons.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  @theme { --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif; --font-display: "Sora", ui-sans-serif, sans-serif; }
+  html { scroll-behavior: smooth; }
+  h1,h2,h3 { font-family: var(--font-display); }
+  article h2 { @apply mt-12 mb-4 scroll-mt-6 text-2xl md:text-3xl font-bold text-slate-900 tracking-tight; }
+  article h3 { @apply mt-6 mb-2 text-lg font-bold text-slate-900; }
+  article p, article li { @apply text-[17px] leading-[1.75] text-slate-600; }
+  article p { @apply mb-4; }
+  article ul { @apply mb-4 list-disc space-y-1.5 pl-6; }
+  article strong { @apply font-semibold text-slate-900; }
+  article code { @apply rounded bg-slate-100 px-1.5 py-0.5 text-[14px] text-slate-800; }
+  article pre { @apply mb-4 overflow-x-auto rounded-md bg-[#0b1b3d] p-4 text-[13px] leading-relaxed text-slate-100; }
+  article pre code { @apply bg-transparent p-0 text-slate-100; }
+  article table { @apply mb-4 w-full border border-slate-200 text-left text-sm; }
+  article th { @apply border-b border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-900; }
+  article td { @apply border-b border-slate-100 px-3 py-2.5 align-top text-slate-600; }
+  article details { @apply border-b border-slate-200 py-3 last:border-0; }
+  article summary { @apply cursor-pointer font-semibold text-slate-900; }
+  article details p { @apply mt-2 mb-0 text-[15px]; }
+  @utility note { @apply mb-4 rounded-md border-l-4 border-[#0066FF] bg-[#F1F6FF] px-5 py-4; }
+  @utility done { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700; }
+  @utility part { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700; }
+</style>
+
+<body class="bg-white font-sans text-slate-800">
+
+<header class="border-b border-slate-100">
+  <div class="mx-auto flex max-w-[1240px] items-center gap-3 px-5 py-4">
+    <span class="font-display text-lg font-extrabold text-slate-900">Market alerts</span>
+    <span class="flex-1"></span>
+    <a href="/" class="flex items-center gap-2 rounded-md bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Open the platform <i class="ti ti-arrow-right"></i></a>
+  </div>
+</header>
+
+<div class="relative">
+<!-- DeepSync blog backdrop: soft blue with the artwork behind the headline -->
+<div class="absolute inset-x-0 top-0 h-[600px] bg-gradient-to-b from-[#F9FBFF] to-[#F1F6FF]"></div>
+<div class="pointer-events-none absolute inset-x-0 top-0 hidden h-[600px] bg-[url('assets/blog-bg.webp')] bg-[length:1100px] bg-[position:right_20%] bg-no-repeat md:block"></div>
+
+<div class="relative mx-auto flex max-w-[1240px] flex-col gap-10 px-5 py-10 lg:flex-row lg:gap-14">
+  <main class="min-w-0 flex-1 lg:max-w-[820px]">
+    <div class="mb-10 flex flex-col justify-center lg:h-[520px]">
+      <nav class="mb-6 flex items-center gap-2 text-sm font-medium text-blue-600"><a href="/" aria-label="Home"><i class="ti ti-home"></i></a><i class="ti ti-chevron-right text-slate-300"></i><span>Hackathon</span><i class="ti ti-chevron-right text-slate-300"></i><span id="crumb" class="text-slate-500"></span></nav>
+    <span class="mb-5 inline-flex self-start rounded-md bg-[#E6EFFF] px-3 py-1 text-xs font-semibold text-[#0066FF]">Twelve Data backend hackathon</span>
+    <h1 class="max-w-[860px] text-[32px] font-bold leading-[1.15] tracking-tight text-slate-900 md:text-[46px]">A market alert engine that tells you <span class="text-[#0066FF]">once</span>, at the right moment</h1>
+    <p class="mt-5 max-w-[760px] text-lg leading-relaxed text-slate-600 md:text-xl">Traders describe an event in a form or in plain English. A Go service watches the market and records one alert each time it happens, and it keeps that promise through restarts.</p>
+    <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-200 pt-5 text-sm font-medium text-slate-600">
+      <span class="flex items-center gap-1.5"><i class="ti ti-user"></i> Solo entry</span>
+      <span class="flex items-center gap-1.5"><i class="ti ti-calendar"></i> December 12, 2026</span>
+      <span class="flex items-center gap-1.5"><i class="ti ti-clock"></i> 5 min read</span>
+    </div>
+    </div>
+
+    <!-- ================= OVERVIEW ================= -->
+    <article id="overview" class="scroll-mt-6">
+      <div id="video" class="grid aspect-video w-full place-items-center overflow-hidden rounded-md border border-slate-100 bg-[#0b1b3d] text-center shadow-sm">
+        <p class="text-white!"><i class="ti ti-player-play text-5xl"></i><br>Two-minute demo coming soon</p>
+      </div>
+
+      <h2>The short version</h2>
+      <div class="note">
+        <ul class="mb-0!">
+          <li><strong>25 of 25</strong> public checks passed on the live server, across daily data, streaming and fundamentals.</li>
+          <li><strong>114,000 price updates a second</strong> with 5,000 rules, at 95&nbsp;µs p99 engine time.</li>
+          <li><strong>Kill it mid-run</strong> and it returns with every rule and no repeated alert.</li>
+          <li><strong>An assistant</strong> that creates and explains alerts in plain English.</li>
+        </ul>
+      </div>
+
+      <h2>The task, level by level</h2>
+      <table>
+        <tr><th>Level</th><th>Status</th><th>Evidence</th></tr>
+        <tr><td>1 · Daily data</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Public checks: validation 8/8, CRUD 5/5, daily 13/13</td></tr>
+        <tr><td>2 · Stream</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Public checks: stream 9/9</td></tr>
+        <tr><td>3 · Restart</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Restart checks 3/3, run right after <code>kill -9</code></td></tr>
+        <tr><td>4 · Stream indicators</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Six indicators within 0.022% of Twelve Data on 1-minute candles</td></tr>
+        <tr><td>5 · Scale</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Load test on the production server, below one second</td></tr>
+        <tr><td>6 · Fundamentals</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Public checks: 3/3</td></tr>
+        <tr><td>7 · Credit limit</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Caching, merged requests, limiter. Not load tested at the real limit</td></tr>
+        <tr><td>8 · News and earnings</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Unit tested; not yet seen on a live release</td></tr>
+        <tr><td>9 · Interface</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>One-screen dashboard with assistant</td></tr>
+      </table>
+
+      <h2>How rules are found for a tick</h2>
+      <p>Each market keeps <strong>its own list of rules</strong>, so a price update only touches the rules that care about it. An indicator is computed once per market, interval and setting, however many rules use it. Updates for one market are processed in order; different markets run in parallel.</p>
+
+      <h2>How duplicate alerts are prevented</h2>
+      <ul>
+        <li>A rule fires only when it <strong>changes</strong> from false to true.</li>
+        <li>The alert and that memory are saved <strong>in one transaction</strong>, backed by a unique key.</li>
+        <li>Missing data is <strong>unknown, not false</strong>, so a restart can never re-arm a rule.</li>
+      </ul>
+
+      <h2>How API credits are spent</h2>
+      <p>Daily candles are fetched once per market every 30 minutes, and the common indicators are computed locally from them. Fundamentals are cached for 6 hours. Identical requests made together become one, and a per-minute limiter covers every call.</p>
+
+      <h2>Just ask the assistant</h2>
+      <p>Pick a task to see how a conversation goes, then try it on the real assistant.</p>
+      <div id="skills" class="grid grid-cols-2 gap-2 md:grid-cols-3"></div>
+      <div class="mt-3 mb-4 rounded-md border border-slate-200 bg-[#F9FBFF] p-4">
+        <p class="text-xs! font-bold uppercase tracking-wider text-slate-500!">Example conversation</p>
+        <div class="flex justify-end"><p id="you" class="mb-0! max-w-[85%] rounded-2xl rounded-br-md bg-[#0066FF] px-4 py-2 text-[15px]! text-white!"></p></div>
+        <div class="mt-3 flex items-start gap-2"><img src="assets/copilot_avatar.webp" alt="" class="h-8 w-8"><p id="it" class="mb-0! max-w-[85%] rounded-2xl rounded-tl-md border border-slate-200 bg-white px-4 py-2 text-[15px]!"></p></div>
+        <a id="try" target="_blank" rel="noopener" class="mt-4 inline-flex items-center gap-2 rounded-md bg-[#0066FF] px-4 py-2 text-sm font-semibold text-white"><i class="ti ti-sparkles"></i> Try this for real <i class="ti ti-external-link"></i></a>
+      </div>
+      <p class="text-sm!">It uses only the platform's own tools, gives no investment advice and cannot trade. It cannot yet edit a rule or quote live prices.</p>
+
+      <h2>Why it matters</h2>
+      <h3><i class="ti ti-chart-candle text-[#0066FF]"></i> For traders</h3>
+      <p>No more watching a screen, and no storm of repeated notifications. You describe the setup as you would to a colleague, and can replay a daily rule on past days before trusting it.</p>
+      <h3><i class="ti ti-rocket text-[#0066FF]"></i> For founders</h3>
+      <p>Everything is a REST API, so a broker or finance app could add alerts to its own screens. It runs on one small server, and a new data type or comparison is a small, self-contained addition. Before real customers it needs user accounts, delivery by email or chat apps, and a second server.</p>
+
+      <h2>Try it in two minutes</h2>
+      <pre><code id="curl"></code></pre>
+      <p>The full API is described at <a class="font-semibold text-blue-600" href="/openapi.json">/openapi.json</a>.</p>
+
+      <h2>Frequently asked questions</h2>
+      <div class="rounded-md border border-slate-200 px-5">
+        <details><summary>What happens if the server crashes?</summary><p>It restarts automatically, reloads rules and their true or false memory from disk, and carries on. A crashed process loses no committed data; a power cut could lose the last few writes.</p></details>
+        <details><summary>Is the alerting decided by AI?</summary><p>No. The assistant only turns your words into a rule. The rule is then evaluated by ordinary, deterministic code.</p></details>
+        <details><summary>Why can an alert look up to a minute early?</summary><p>The live feed stamps prices with the start of the minute, and the alert keeps that stamp. It is not a delay in the engine.</p></details>
+        <details><summary>Is there a login?</summary><p>No. The trader name is part of the address, which is enough for a demo and not for real customers.</p></details>
+      </div>
+    </article>
+
+    <!-- ================= DETAILS ================= -->
+    <article id="details" class="scroll-mt-6" hidden>
+      <h2 class="mt-0!">Architecture at a glance</h2>
+      <p>One Go binary and one database file. No queue or cache server to operate.</p>
+      <pre><code>Twelve Data WebSocket ─┐
+POST /eval/ticks ──────┤→ engine: lock symbol → indicators → rules
+                       │            └→ one transaction: alerts + state + candles
+Daily and news jobs ───┘
+REST API · dashboard · assistant  →  the same services and validation</code></pre>
+
+      <h2>One evaluator for everything</h2>
+      <p>Live ticks, test ticks, daily candles and backtests all call the same function, so a backtest cannot disagree with live behaviour about what a condition means. Conditions use three values: true, false and <strong>unknown</strong>, and unknown never changes a rule's memory.</p>
+
+      <h2>Code layout</h2>
+      <p>Each area lives in <code>app/&lt;domain&gt;</code>, split into controller, service, repository and worker where needed. <code>main.go</code> holds no logic.</p>
+      <table>
+        <tr><th>Domain</th><th>Responsibility</th></tr>
+        <tr><td><code>rule</code></td><td>Rule model, condition parser and evaluator, rule API</td></tr>
+        <tr><td><code>engine</code></td><td>Tick processing, state, warm-up, flushing</td></tr>
+        <tr><td><code>market</code></td><td>Twelve Data client, cache, limiter, indicators, live feed</td></tr>
+        <tr><td><code>daily</code> · <code>news</code> · <code>alert</code></td><td>Scheduled checks, backtests, press releases, alert history</td></tr>
+        <tr><td><code>assistant</code></td><td>Azure OpenAI client, tools and chat endpoint</td></tr>
+        <tr><td><code>platform</code></td><td>Settings, database, HTTP middleware, scheduling</td></tr>
+      </table>
+      <p>Adding a comparison is one entry in a table; adding a data type is a type plus one entry.</p>
+
+      <h2>Measurements</h2>
+      <table>
+        <tr><th>Test</th><th>Result</th></tr>
+        <tr><td>5,000 rules, 300 users, 500 symbols on 2 vCPUs</td><td>114,000 ticks/s; p50 1.4&nbsp;µs, p99 95&nbsp;µs, slowest 30&nbsp;ms; 6&nbsp;MB heap</td></tr>
+        <tr><td>Stream indicators against Twelve Data (BTC/USD, EUR/USD)</td><td>largest difference 0.022%</td></tr>
+        <tr><td><code>kill -9</code> and restart</td><td>3/3; rules kept, no repeated alerts</td></tr>
+      </table>
+
+      <h2>Assistant safeguards</h2>
+      <ul>
+        <li>The model cannot touch the database; it can only call a fixed set of tools with the same validation as the API.</li>
+        <li>It acts only on the trader named in the request.</li>
+        <li>Requests are capped at 20 a minute and 600 a day to limit cost.</li>
+      </ul>
+
+      <h2>Technology</h2>
+      <table>
+        <tr><th>Layer</th><th>Choice</th></tr>
+        <tr><td>Engine and API</td><td>Go 1.27, Gin, Cobra, <code>log/slog</code></td></tr>
+        <tr><td>Storage</td><td>SQLite in WAL mode, pure-Go driver</td></tr>
+        <tr><td>Market data</td><td>Twelve Data REST and WebSocket</td></tr>
+        <tr><td>Assistant</td><td>Azure OpenAI <code>gpt-4.1-mini</code> with tool calling</td></tr>
+        <tr><td>Interface</td><td>HTML, plain JavaScript, Tailwind CSS</td></tr>
+        <tr><td>Hosting</td><td>Azure VM, systemd, Caddy for HTTPS</td></tr>
+        <tr><td>Quality</td><td>GitHub Actions: formatting, vet, race-detector tests, lint</td></tr>
+      </table>
+
+      <h2>Honest limits</h2>
+      <ul>
+        <li>One server. Growing past it means splitting markets across instances and moving off SQLite.</li>
+        <li>No user login.</li>
+        <li>The credit limit is not load tested at full scale, and news alerts are not yet seen on a live release.</li>
+      </ul>
+    </article>
+  </main>
+
+  <aside class="order-first w-full shrink-0 self-start lg:sticky lg:top-6 lg:order-last lg:mt-10 lg:w-[320px]">
+    <div class="rounded-xl border border-white bg-white/90 p-5 shadow-[0_8px_30px_rgba(30,27,75,0.1)] backdrop-blur">
+      <div class="mb-4 grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+        <a href="#overview" class="view"><i class="ti ti-layout-dashboard"></i> Overview</a>
+        <a href="#details" class="view"><i class="ti ti-file-text"></i> Details</a>
+      </div>
+      <h3 class="mb-3 hidden text-base font-bold text-slate-900 lg:block">On this page</h3>
+      <ul id="toc" class="hidden flex-col gap-2.5 text-sm font-medium lg:flex"></ul>
+    </div>
+  </aside>
+</div>
+</div>
+
+<script>
+const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); n.className = cls; n.append(...kids); return n; };
+const $ = id => document.getElementById(id);
+
+const skills = [
+  ["bell-plus", "Set an alert", "Tell me when gold drops below 2500", "I will notify you when gold (XAU/USD) drops below 2500."],
+  ["adjustments", "Combine conditions", "Alert me when BTC crosses above 48000 and its 5-minute RSI is below 40", "Done. I'm watching BTC/USD for both conditions together."],
+  ["history", "Test on the past", "Would BTC above 48000 have fired in the last 7 days?", "I replay the daily candles and tell you the dates it would have fired."],
+  ["bolt", "See what fired", "What fired today?", "I list each alert with its market, time and the values that triggered it."],
+  ["list-check", "Review or delete", "What am I watching?", "I list your rules in plain words. Name one and I can delete it."],
+  ["news", "Follow the news", "Alert me when Apple publishes news about dividends", "I'll alert you once for each new release that mentions dividends."],
+];
+for (const [icon, title, ask, reply] of skills) {
+  const b = el("button", "flex items-center gap-2 rounded-md border border-slate-200 bg-white p-3 text-left text-sm font-bold text-slate-900 hover:border-blue-400 data-[on=true]:border-[#0066FF] data-[on=true]:bg-[#0066FF] data-[on=true]:text-white", el("i", "ti ti-" + icon + " text-lg"), title);
+  b.type = "button";
+  b.onclick = () => {
+    for (const other of $("skills").children) other.dataset.on = other === b;
+    $("you").textContent = ask; $("it").textContent = reply; $("try").href = "/?ask=" + encodeURIComponent(ask);
+  };
+  $("skills").append(b);
+}
+$("skills").firstChild.click();
+
+const base = location.origin;
+$("curl").textContent = `# 1. create a rule
+curl -X POST ${base}/users/judge/rules \\
+  -d '{"name":"BTC breakout","symbols":["BTC/USD"],"condition":{"left":{"price":{}},"op":"crosses_above","right":{"value":48000}}}'
+
+# 2. see your rules and what fired
+curl ${base}/users/judge/rules
+curl ${base}/users/judge/alerts
+
+# 3. ask the assistant
+curl -X POST ${base}/users/judge/chat \\
+  -d '{"messages":[{"role":"user","content":"What am I watching?"}]}'`;
+
+// Paste a YouTube link here, or save the recording as assets/demo.mp4.
+const VIDEO_URL = "";
+const id = VIDEO_URL.match(/(?:youtu\.be\/|v=|shorts\/)([\w-]{11})/)?.[1];
+if (id) {
+  $("video").replaceChildren(Object.assign(document.createElement("iframe"), {src: "https://www.youtube-nocookie.com/embed/" + id, className: "h-full w-full", allowFullscreen: true, title: "Demo video"}));
+} else {
+  const video = Object.assign(document.createElement("video"), {controls: true, className: "h-full w-full", preload: "metadata"});
+  video.onloadedmetadata = () => $("video").replaceChildren(video);
+  video.src = "assets/demo.mp4";
+}
+
+// Overview and Details are two articles; "On this page" lists the headings of the one shown.
+let view = "", spy;
+function show() {
+  const hash = location.hash.slice(1);
+  const next = hash === "details" || hash.startsWith("details-") ? "details" : "overview";
+  if (next === view) return;
+  view = next;
+  $("crumb").textContent = view === "details" ? "Details" : "Overview";
+  for (const a of document.querySelectorAll("article")) a.hidden = a.id !== view;
+  for (const l of document.querySelectorAll(".view")) l.className = "view flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-sm font-bold " + (l.hash === "#" + view ? "bg-white text-[#0066FF] shadow-sm" : "text-slate-600");
+  const heads = [...$(view).querySelectorAll("h2")];
+  $("toc").replaceChildren(...heads.map((h, i) => {
+    h.id = `${view}-${i}`;
+    return el("li", "", Object.assign(el("a", "block text-slate-600 hover:text-blue-600 data-[on=true]:text-blue-600"), {href: "#" + h.id, textContent: h.textContent}));
+  }));
+  spy?.disconnect();
+  spy = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) for (const a of $("toc").querySelectorAll("a")) a.dataset.on = a.hash === "#" + e.target.id;
+  }, {rootMargin: "0px 0px -70% 0px"});
+  heads.forEach(h => spy.observe(h));
+  if (hash) $(view).scrollIntoView({behavior: "instant"});
+}
+addEventListener("hashchange", show);
+show();
+</script>
+</body>
+</html>

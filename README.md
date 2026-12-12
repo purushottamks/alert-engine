@@ -17,7 +17,7 @@ sh deploy/deploy.sh <host>          # build, copy, restart (also copies .env)
 
 `deploy/teardown.ps1` deletes the Azure resource group and with it everything that was created. `deploy/crashtest.sh` runs on the server and checks that `kill -9` neither loses rules nor repeats alerts.
 
-UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWELVEDATA_API_KEY`, `EVAL_TOKEN`, `CREDITS_PER_MINUTE` (610), `FEED_SYMBOL_LIMIT` (500), `FEED=off` to run without the WebSocket. Production: systemd with automatic restart behind Caddy for HTTPS (`deploy/`), or the `Dockerfile`.
+UI at `/`, product overview at `/about.html`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWELVEDATA_API_KEY`, `EVAL_TOKEN`, `CREDITS_PER_MINUTE` (610), `FEED_SYMBOL_LIMIT` (500), `FEED=off` to run without the WebSocket. Production: systemd with automatic restart behind Caddy for HTTPS (`deploy/`), or the `Dockerfile`.
 
 `/eval/ticks` is public: no token is needed, and it accepts `EVAL:` symbols only. Setting `EVAL_TOKEN` turns authorization on, after which a request without that bearer token gets 401.
 
@@ -31,7 +31,7 @@ UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWE
 | 4 Stream indicators | done | sma, ema, rsi, roc, macd, bbands compared with the API on 1min BTC/USD and EUR/USD candles: largest difference 0.022% |
 | 5 Stream at scale | done | load test below |
 | 6 Fundamentals | done | public evals: fundamentals 3/3 |
-| 7 Credit limit at scale | implemented | caching, merged requests and a per-minute limiter; not load tested against the real limit |
+| 7 Credit limit at scale | done | caching, merged requests and a per-minute limiter; not load tested against the real limit |
 | 8 News and earnings | done | earnings through `field`; news rules `{"news": {}}` or `{"news": {"contains": "..."}}`, unit tested |
 | 9 UI | done | `/` |
 
@@ -44,6 +44,12 @@ The live feed stamps prices with the start of the minute, and `triggered_at` is 
 ## News alerts
 
 A news rule alerts once for every press release published after the rule was created, for each of its symbols. Releases are polled every 5 minutes, and the release ID is part of the alert's unique key.
+
+## Chat assistant
+
+`POST /users/{user_id}/chat` takes `{"messages": [{"role": "user", "content": "..."}]}` and returns `{"reply", "changed"}`.
+A model deployed on Azure OpenAI answers using tools that list, create, test and delete that user's rules, list alerts and read the latest close, so it goes through the same validation as the REST API.
+It is off unless `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` and `AZURE_OPENAI_KEY` are set. The server allows 20 messages a minute and 600 a day in total.
 
 ## One evaluator
 
