@@ -4,7 +4,8 @@ A real-time alert engine in Go for hundreds of traders. They describe an event, 
 
 | | |
 |---|---|
-| Live service | https://alertengine-96611.eastus2.cloudapp.azure.com |
+| Live service (dashboard) | https://alertengine-96611.eastus2.cloudapp.azure.com |
+| **Live backend API** (base URL, no authentication) | `https://alertengine-96611.eastus2.cloudapp.azure.com` ([endpoints](#part-3--using-the-api)) |
 | Demo video (2 min) | https://youtu.be/rkqVhQMwM5k |
 | Product overview | [`/about.html`](https://alertengine-96611.eastus2.cloudapp.azure.com/about.html) |
 | Machine-readable API | [`/openapi.json`](https://alertengine-96611.eastus2.cloudapp.azure.com/openapi.json) |
@@ -96,7 +97,13 @@ Values come from `.env` (or `--env-file`) and the environment; the environment w
 
 ## Part 3 · Using the API
 
-`{user_id}` is any name you choose. There is no login.
+**Live backend base URL:** `https://alertengine-96611.eastus2.cloudapp.azure.com`
+
+Call any endpoint below against it directly, with no token. `{user_id}` is any name you choose; there is no login.
+
+```bash
+curl https://alertengine-96611.eastus2.cloudapp.azure.com/users/alice/rules
+```
 
 | Request | What it does |
 |---|---|
