@@ -11,6 +11,36 @@ A real-time alert engine in Go for hundreds of traders. They describe an event, 
 | Machine-readable API | [`/openapi.json`](https://alertengine-96611.eastus2.cloudapp.azure.com/openapi.json) |
 | Guide for reviewers | [REVIEWING.md](REVIEWING.md) |
 
+## Built to scale, not only for the hackathon
+
+This is written as the start of a real service rather than a demo script. It follows standard engineering practice, and the scaling work was measured, not assumed ([Part 8](#part-8--what-we-did-to-make-it-scale)).
+
+- **Layered by domain:** `controller`, `service`, `repository` and `worker`, with dependencies behind small interfaces.
+- **Safe under concurrency:** one lock per symbol in a fixed order, and tests run with the race detector.
+- **Durable and atomic:** alerts and rule state are written in one transaction.
+- **Bounded:** limits on request size, rule size, candle history, result size, API credits and assistant requests.
+- **Automated quality gates:** formatting, vet, race tests and lint on every push.
+- **Operable:** structured logs, configuration from the environment, graceful shutdown, automatic restart, HTTPS, container and deploy scripts.
+
+It runs on one server today. [Part 13](#part-13--known-limits-and-next-steps) says what comes next to grow beyond it.
+
+## Tech stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language | Go 1.27 | Cheap concurrency, one static binary |
+| HTTP API | Gin, with an explicit middleware chain | Recovery, logging and body limits in one place |
+| Command line | Cobra | Run modes stay out of `main.go` |
+| Logging | `log/slog` | Structured logs from the standard library |
+| Storage | SQLite in WAL mode (`modernc.org/sqlite`, pure Go) | Transactions without a separate server |
+| Market data | Twelve Data WebSocket (`coder/websocket`) and REST | Live ticks, daily candles, fundamentals, news |
+| Request merging | `golang.org/x/sync/singleflight` | Identical calls cost one credit |
+| Assistant | Azure OpenAI with tool calling | Plain English to validated rules |
+| Interface | HTML, plain JavaScript, Tailwind CSS, embedded in the binary | Nothing separate to deploy |
+| API description | OpenAPI (`/openapi.json`) | Readable by people and AI agents |
+| Hosting | Azure VM, systemd, Caddy | Automatic restart and HTTPS |
+| CI | GitHub Actions, golangci-lint | Every push is checked |
+
 ## The four questions, answered briefly
 
 | Question | Short answer | Detail |
