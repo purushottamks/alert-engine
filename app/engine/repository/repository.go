@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -128,7 +129,7 @@ func (r *Repository) LastTick(ctx context.Context, symbol string) (Tick, bool, e
 	var at int64
 	t := Tick{Symbol: symbol}
 	err := r.db.QueryRowContext(ctx, `SELECT at, price FROM ticks WHERE symbol = ?`, symbol).Scan(&at, &t.Price)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Tick{}, false, nil
 	}
 	if err != nil {
@@ -161,6 +162,21 @@ func (r *Repository) States(ctx context.Context, symbol string) (map[int64]RuleS
 		out[s.RuleID] = s
 	}
 	return out, err
+}
+
+// State returns the stored state of one rule on one symbol. Looking up one row
+// keeps restoring and checking many rules on a symbol linear.
+func (r *Repository) State(ctx context.Context, ruleID int64, symbol string) (RuleState, bool, error) {
+	s := RuleState{RuleID: ruleID, Symbol: symbol}
+	err := r.db.QueryRowContext(ctx, `SELECT active, seq, cursor FROM rule_state WHERE symbol = ? AND rule_id = ?`,
+		symbol, ruleID).Scan(&s.Active, &s.Seq, &s.Cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, false, nil
+	}
+	if err != nil {
+		return s, false, fmt.Errorf("load state of rule %d on %s: %w", ruleID, symbol, err)
+	}
+	return s, true, nil
 }
 
 func query[T any](ctx context.Context, db *sql.DB, text string, scan func(*sql.Rows) (T, error), args ...any) ([]T, error) {

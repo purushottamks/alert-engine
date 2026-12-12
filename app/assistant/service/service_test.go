@@ -74,3 +74,23 @@ func TestInvalidRuleIsReportedToTheModel(t *testing.T) {
 		t.Fatalf("reply %+v, tool %q, err %v", reply, last.Content, err)
 	}
 }
+
+func TestAsksToDelete(t *testing.T) {
+	r, err := rule.New("alice", "BTC breakout", []string{"BTC/USD"}, json.RawMessage(`{"left":{"price":{}},"op":"gt","right":{"value":1}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ID = 7
+	for message, want := range map[string]bool{
+		"delete r7":                    true,
+		"Please remove BTC breakout":   true,
+		"delete all my rules":          true,
+		"delete r70":                   false,
+		"ok":                           false,
+		"what does BTC breakout watch": false,
+	} {
+		if got := asksToDelete(message, []*rule.Rule{r}, 7); got != want {
+			t.Errorf("%q: got %v, want %v", message, got, want)
+		}
+	}
+}

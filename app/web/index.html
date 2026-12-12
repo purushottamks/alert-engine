@@ -35,14 +35,14 @@
 <div id="builder" class="card flex flex-col overflow-hidden p-0!">
     <div class="heading justify-between border-b border-slate-200 px-5 py-2.5 text-lg">New alert rule<a href="about.html" target="_blank" rel="noopener" class="group relative flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 px-4 py-2 font-sans text-[13px] font-bold text-white shadow-lg shadow-indigo-500/40 transition hover:scale-[1.03]"><i class="ti ti-book" aria-hidden="true"></i>Product overview &amp; details<i class="ti ti-arrow-right transition group-hover:translate-x-1" aria-hidden="true"></i></a></div>
     <div class="grid min-h-0 flex-1 content-start gap-x-6 gap-y-4 overflow-y-auto px-5 py-4 md:grid-cols-[5fr_8fr] md:content-stretch md:grid-rows-[auto_1fr]">
-      <div class="space-y-5">
+      <div class="contents md:block md:space-y-5">
       <section>
         <h3 class="title"><span class="icon"><i class="ti ti-world " aria-hidden="true"></i></span>1. Markets</h3>
         <div id="symbols" class="flex flex-wrap gap-2"></div>
         <button id="more" type="button" class="pill mt-2 text-slate-600"><i class="ti ti-plus " aria-hidden="true"></i> Add another symbol</button>
         <input id="custom" class="field mt-2" placeholder="e.g. SOL/USD, then Enter" hidden>
       </section>
-      <section><h3 class="title"><span class="icon"><i class="ti ti-pencil " aria-hidden="true"></i></span>3. Alert details <span class="text-xs font-medium text-slate-500">(optional)</span></h3><input id="name" class="field" placeholder="Name, e.g. Bitcoin breakout"></section>
+      <section class="max-md:order-1"><h3 class="title"><span class="icon"><i class="ti ti-pencil " aria-hidden="true"></i></span>3. Alert details <span class="text-xs font-medium text-slate-500">(optional)</span></h3><input id="name" class="field" placeholder="Name, e.g. Bitcoin breakout"></section>
       </div>
       <section class="min-w-0 md:border-l md:border-slate-200 md:pl-6">
         <h3 class="title"><span class="icon"><i class="ti ti-adjustments " aria-hidden="true"></i></span>2. Conditions</h3>
@@ -53,7 +53,7 @@
           <button id="addGroup" type="button" class="pill justify-center"><i class="ti ti-folder-plus " aria-hidden="true"></i> Add group (OR)</button>
         </div>
       </section>
-      <form id="plain" class="self-end space-y-3 md:col-span-2">
+      <form id="plain" class="self-end space-y-3 max-md:order-2 md:col-span-2">
         <div class="flex items-center gap-3 text-xs font-semibold text-slate-500">
           <span class="h-px flex-1 bg-slate-200"></span><label for="plainText">or write it in plain English</label><span class="h-px flex-1 bg-slate-200"></span>
         </div>
@@ -109,6 +109,8 @@ const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); 
 const btn = (cls, label, onclick) => { const b = el("button", cls, label); b.type = "button"; b.onclick = onclick; return b; };
 const ops = {crosses_above:"crosses above", crosses_below:"crosses below", gt:"is above", gte:"is at least", lt:"is below", lte:"is at most"};
 const kinds = {price:"Price", rsi:"RSI", sma:"SMA", ema:"EMA", macd:"MACD", bbands:"Bollinger", roc:"Change %"};
+const periods = {rsi:14, sma:9, ema:9, roc:9, bbands:20};
+const lines = {bbands: {middle_band:"middle band", upper_band:"upper band", lower_band:"lower band"}, macd: {macd:"MACD line", macd_signal:"signal line", macd_hist:"histogram"}};
 const options = map => { const s = el("select", "field"); for (const [v, t] of Object.entries(map)) s.add(new Option(t, v)); return s; };
 const msg = t => $("msg").textContent = t;
 const empty = text => el("p", "py-8 text-center text-sm text-slate-600", text);
@@ -145,11 +147,22 @@ function operand(allowNumber) {
   for (const [v, t] of Object.entries(allowNumber ? {value: "Number", ...kinds} : kinds)) kind.add(new Option(t, v));
   const value = el("input", "mini"); value.type = "number"; value.step = "any"; value.placeholder = "value"; value.setAttribute("aria-label", "Number");
   const interval = el("select", "mini");
-  for (const [v, t] of Object.entries({"1min":"1 min", "5min":"5 min", "1h":"1 hour", "1day":"1 day"})) interval.add(new Option(t, v));
-  const show = () => { value.hidden = kind.value !== "value"; interval.hidden = ["value","price"].includes(kind.value); };
+  for (const [v, t] of Object.entries({"1min":"1 min", "5min":"5 min", "15min":"15 min", "30min":"30 min", "1h":"1 hour", "1day":"1 day"})) interval.add(new Option(t, v));
+  // Period and, for indicators with several lines, which line to compare.
+  const period = el("input", "mini"); period.type = "number"; period.min = 1; period.max = 500; period.step = 1; period.setAttribute("aria-label", "Indicator period, in candles");
+  const line = el("select", "mini"); line.setAttribute("aria-label", "Indicator line");
+  const show = () => {
+    const k = kind.value;
+    value.hidden = k !== "value"; interval.hidden = ["value","price"].includes(k);
+    period.hidden = interval.hidden || k === "macd"; period.placeholder = `period ${periods[k] ?? ""}`;
+    line.hidden = !lines[k];
+    if (lines[k] && line.dataset.kind !== k) { line.dataset.kind = k; line.replaceChildren(...Object.entries(lines[k]).map(([v, t]) => new Option(t, v))); }
+  };
+  const indicator = () => ({name: kind.value, interval: interval.value,
+    ...(!period.hidden && period.value && {time_period: Number(period.value)}), ...(!line.hidden && {output: line.value})});
   kind.addEventListener("change", show); show();
-  return {kind, value, interval, show,
-    read: () => kind.value === "value" ? {value: value.value === "" ? null : Number(value.value)} : kind.value === "price" ? {price: {}} : {indicator: {name: kind.value, interval: interval.value}}};
+  return {kind, value, interval, period, line, show,
+    read: () => kind.value === "value" ? {value: value.value === "" ? null : Number(value.value)} : kind.value === "price" ? {price: {}} : {indicator: indicator()}};
 }
 // Conditions live in groups: each group is AND or OR inside, and groups are joined by OR.
 const groups = [];
@@ -176,9 +189,11 @@ function addCondition(left = "price", op = "crosses_above", right = "value", num
     tidy();
   });
   remove.setAttribute("aria-label", "Remove condition");
-  const line = el("div", "relative grid grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,7fr)_auto] items-start gap-1.5 before:absolute before:-left-[17px] before:top-3.5 before:h-2 before:w-2 before:rounded-full before:bg-blue-600",
-    el("div", "space-y-1.5", l.kind, l.interval), o,
-    el("div", "flex gap-1.5", r.kind, r.value, r.interval), remove);
+  o.classList.add("max-sm:col-span-2", "max-sm:order-2"); remove.classList.add("sm:order-4");
+  const line = el("div", "relative grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,7fr)_auto] items-start gap-1.5 before:absolute before:-left-[17px] before:top-3.5 before:h-2 before:w-2 before:rounded-full before:bg-blue-600",
+    el("div", "space-y-1.5 sm:order-1", l.kind, l.interval, l.line, l.period), o,
+    el("div", "flex flex-wrap gap-1.5 max-sm:col-span-2 max-sm:order-3 sm:order-3 *:flex-1 *:min-w-24", r.kind, r.value, r.interval, r.line, r.period), remove);
+  o.classList.add("sm:order-2");
   group.rows.push(row); group.list.append(line); tidy();
 }
 function reset() { groups.length = 0; $("conditions").replaceChildren(); }
@@ -196,7 +211,7 @@ function describe(n) {
   if (n.news) return "fresh news appears";
   if (n.all) return n.all.map(describe).join(" and ");
   if (n.any) return "(" + n.any.map(describe).join(" or ") + ")";
-  const side = o => "value" in o ? o.value ?? "…" : "price" in o ? "price" : o.field ?? `${kinds[o.indicator.name] ?? o.indicator.name} (${o.indicator.interval})`;
+  const side = o => "value" in o ? o.value ?? "…" : "price" in o ? "price" : o.field ?? `${lines[o.indicator.name]?.[o.indicator.output] ?? kinds[o.indicator.name] ?? o.indicator.name} (${[o.indicator.time_period, o.indicator.interval].filter(Boolean).join(", ")})`;
   return `${side(n.left)} ${ops[n.op]} ${side(n.right)}`;
 }
 function sentence() {
@@ -217,7 +232,9 @@ $("addGroup").onclick = () => addCondition("price", "crosses_above", "value", ""
 $("builder").addEventListener("input", sentence);
 
 /* ---------- API ---------- */
-const trader = new URLSearchParams(location.search).get("user") || "demo";
+// Each browser gets its own trader, so visitors do not see or delete each
+// other's rules. ?user=name picks one explicitly.
+const trader = new URLSearchParams(location.search).get("user") || (localStorage.trader ||= "trader-" + Math.random().toString(36).slice(2, 10));
 const path = (user = trader) => "/users/" + encodeURIComponent(user);
 async function call(url, opts) {
   const r = await fetch(url, opts);
@@ -232,6 +249,7 @@ function formRule() {
 }
 const post = (rule, user) => call(path(user) + "/rules", {method: "POST", body: JSON.stringify(rule)});
 async function replay(rule) {
+  if (/"interval":"(?!1day)/.test(JSON.stringify(rule.condition))) throw new Error("Only price and 1 day rules can be tested on past days.");
   const scratch = trader + "-preview";
   const {rule_id} = await post(rule, scratch);
   try {

@@ -68,8 +68,8 @@
       <h2>The short version</h2>
       <div class="note">
         <ul class="mb-0!">
-          <li><strong>25 of 25</strong> public checks passed on the live server, across daily data, streaming and fundamentals.</li>
-          <li><strong>114,000 price updates a second</strong> with 5,000 rules, at 95&nbsp;µs p99 engine time.</li>
+          <li><strong>All 39 public checks</strong> passed on the live server, and all 3 restart checks.</li>
+          <li><strong>114,000 price updates a second</strong> checked in memory against 5,000 rules, in a test where no alert is written.</li>
           <li><strong>Kill it mid-run</strong> and it returns with every rule and no repeated alert.</li>
           <li><strong>An assistant</strong> that creates and explains alerts in plain English.</li>
         </ul>
@@ -82,7 +82,7 @@
         <tr><td>2 · Stream</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Public checks: stream 9/9</td></tr>
         <tr><td>3 · Restart</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Restart checks 3/3, run right after <code>kill -9</code></td></tr>
         <tr><td>4 · Stream indicators</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Six indicators within 0.022% of Twelve Data on 1-minute candles</td></tr>
-        <tr><td>5 · Scale</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Load test on the production server, below one second</td></tr>
+        <tr><td>5 · Scale</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>In-memory load test on the production server; writing alerts is not included</td></tr>
         <tr><td>6 · Fundamentals</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Public checks: 3/3</td></tr>
         <tr><td>7 · Credit limit</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Caching, merged requests, limiter. Not load tested at the real limit</td></tr>
         <tr><td>8 · News and earnings</td><td><span class="done"><i class="ti ti-check"></i> Done</span></td><td>Unit tested; not yet seen on a live release</td></tr>
@@ -128,7 +128,7 @@
         <details><summary>What happens if the server crashes?</summary><p>It restarts automatically, reloads rules and their true or false memory from disk, and carries on. A crashed process loses no committed data; a power cut could lose the last few writes.</p></details>
         <details><summary>Is the alerting decided by AI?</summary><p>No. The assistant only turns your words into a rule. The rule is then evaluated by ordinary, deterministic code.</p></details>
         <details><summary>Why can an alert look up to a minute early?</summary><p>The live feed stamps prices with the start of the minute, and the alert keeps that stamp. It is not a delay in the engine.</p></details>
-        <details><summary>Is there a login?</summary><p>No. The trader name is part of the address, which is enough for a demo and not for real customers.</p></details>
+        <details><summary>Is there a login?</summary><p>No. Each browser gets its own random trader name, and the API takes the name from the address. That is enough for a demo, not for real customers.</p></details>
       </div>
     </article>
 
@@ -161,7 +161,7 @@ REST API · dashboard · assistant  →  the same services and validation</code>
       <h2>Measurements</h2>
       <table>
         <tr><th>Test</th><th>Result</th></tr>
-        <tr><td>5,000 rules, 300 users, 500 symbols on 2 vCPUs</td><td>114,000 ticks/s; p50 1.4&nbsp;µs, p99 95&nbsp;µs, slowest 30&nbsp;ms; 6&nbsp;MB heap</td></tr>
+        <tr><td>5,000 rules, 300 users, 500 symbols on 2 vCPUs</td><td>114,000 ticks/s; p50 1.4&nbsp;µs, p99 95&nbsp;µs, slowest 30&nbsp;ms; 6&nbsp;MB heap. Engine only: no rule fires, so no alert is written</td></tr>
         <tr><td>Stream indicators against Twelve Data (BTC/USD, EUR/USD)</td><td>largest difference 0.022%</td></tr>
         <tr><td><code>kill -9</code> and restart</td><td>3/3; rules kept, no repeated alerts</td></tr>
       </table>

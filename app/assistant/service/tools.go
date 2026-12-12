@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -86,7 +87,7 @@ type arguments struct {
 }
 
 // run executes one tool for userID; changed reports that rules were modified.
-func (s *Service) run(ctx context.Context, userID, name, raw string) (result any, changed bool, err error) {
+func (s *Service) run(ctx context.Context, userID, latest, name, raw string) (result any, changed bool, err error) {
 	var a arguments
 	if err := json.Unmarshal([]byte(raw), &a); err != nil {
 		return nil, false, fmt.Errorf("arguments are not valid JSON: %w", err)
@@ -120,6 +121,9 @@ func (s *Service) run(ctx context.Context, userID, name, raw string) (result any
 		id, err := strconv.ParseInt(strings.TrimPrefix(a.RuleID, "r"), 10, 64)
 		if err != nil {
 			return nil, false, errors.New(`rule_id looks like "r12"`)
+		}
+		if !asksToDelete(latest, p.Rules.List(userID), id) {
+			return nil, false, fmt.Errorf(`not deleted: ask the trader to reply "delete r%d"`, id)
 		}
 		if err := p.Rules.Delete(ctx, userID, id); err != nil {
 			return nil, false, err
@@ -158,4 +162,30 @@ func (s *Service) run(ctx context.Context, userID, name, raw string) (result any
 		return map[string]any{"date": last.Time.Format(time.DateOnly), "close": last.Close}, false, nil
 	}
 	return nil, false, fmt.Errorf("unknown tool %q", name)
+}
+
+var (
+	deleteWords = regexp.MustCompile(`(?i)\b(delete|remove|cancel|stop|drop)\b`)
+	allWords    = regexp.MustCompile(`(?i)\b(all|every|everything)\b`)
+)
+
+// asksToDelete reports whether the trader's own message asks to delete rule id:
+// by its ID, by its name, or as one of all rules. The model alone, or anything
+// written earlier in the conversation, cannot delete a rule.
+func asksToDelete(message string, rules []*rule.Rule, id int64) bool {
+	if !deleteWords.MatchString(message) {
+		return false
+	}
+	if allWords.MatchString(message) {
+		return true
+	}
+	lower := strings.ToLower(message)
+	for _, r := range rules {
+		if r.ID != id {
+			continue
+		}
+		byID := regexp.MustCompile(`\b` + r.PublicID() + `\b`)
+		return byID.MatchString(lower) || r.Name != "" && strings.Contains(lower, strings.ToLower(r.Name))
+	}
+	return false
 }

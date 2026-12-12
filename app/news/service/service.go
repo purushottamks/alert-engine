@@ -23,7 +23,7 @@ type Market interface {
 // Store keeps the state of news rules.
 type Store interface {
 	Commit(ctx context.Context, c *repository.Changes) error
-	States(ctx context.Context, symbol string) (map[int64]repository.RuleState, error)
+	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
 }
 
 // Service evaluates news rules.
@@ -47,11 +47,10 @@ func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) err
 	if err != nil {
 		return err
 	}
-	states, err := s.store.States(ctx, symbol)
+	saved, known, err := s.store.State(ctx, r.ID, symbol)
 	if err != nil {
 		return err
 	}
-	saved, known := states[r.ID]
 	if !known {
 		// What was already published when the rule appeared is not news.
 		var newest int64

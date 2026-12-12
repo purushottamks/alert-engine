@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -61,12 +62,21 @@ func (r *Repository) All(ctx context.Context) ([]Record, error) {
 }
 
 // Delete removes a rule and its state. Its past alerts are kept.
-func (r *Repository) Delete(ctx context.Context, id int64) error {
-	if _, err := r.db.ExecContext(ctx, `DELETE FROM rules WHERE id = ?`, id); err != nil {
+func (r *Repository) Delete(ctx context.Context, id int64) (err error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
 		return fmt.Errorf("delete rule: %w", err)
 	}
-	if _, err := r.db.ExecContext(ctx, `DELETE FROM rule_state WHERE rule_id = ?`, id); err != nil {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rules WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete rule: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rule_state WHERE rule_id = ?`, id); err != nil {
 		return fmt.Errorf("delete rule state: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }

@@ -32,7 +32,7 @@ type Market interface {
 // Store keeps the state of daily rules.
 type Store interface {
 	Commit(ctx context.Context, c *repository.Changes) error
-	States(ctx context.Context, symbol string) (map[int64]repository.RuleState, error)
+	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
 }
 
 // Service evaluates daily data.
@@ -161,11 +161,10 @@ func (s *Service) Evaluate(ctx context.Context, r *rule.Rule, symbol string) err
 	if err != nil || len(frames) == 0 {
 		return err
 	}
-	states, err := s.store.States(ctx, symbol)
+	saved, known, err := s.store.State(ctx, r.ID, symbol)
 	if err != nil {
 		return err
 	}
-	saved, known := states[r.ID]
 	// A new rule looks only at the latest candle; later, at those not yet seen.
 	first := len(frames) - 1
 	if known {

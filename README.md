@@ -37,7 +37,7 @@ UI at `/`, product overview at `/about.html`, API description at `/openapi.json`
 
 ## Measurements
 
-`go test -v -run TestLoad ./app/engine/service` on the production server (2 vCPU): 5,000 rules of 300 users on 500 symbols, 114,000 ticks/s, p50 1.4 us, p99 95 us, max 30 ms per tick, 6 MB heap.
+`go test -v -run TestLoad ./app/engine/service` on the production server (2 vCPU): 5,000 rules of 300 users on 500 symbols, 114,000 ticks/s, p50 1.4 us, p99 95 us, max 30 ms per tick, 6 MB heap. This times the engine in memory on ticks where no rule fires, so no alert is written.
 
 The live feed stamps prices with the start of the minute, and `triggered_at` is that stamp. So `detected_at - triggered_at` on live data shows up to 60 s that is not engine delay.
 
@@ -78,4 +78,4 @@ SQLite runs in WAL mode with `synchronous=NORMAL`: committed data survives a kil
 
 ## Extending
 
-A new operand: a type plus one entry in `operandParsers`. A new operator: one entry in `operators`. A new local indicator: a calculator plus one entry in `indicator.local`.
+A new operand: a type plus one entry in `operandParsers`. A new operator: one entry in `operators`. A new local indicator: a calculator and its case in `indicator.New`, an entry in `indicator.local`, and its parameters in `localSpec`.

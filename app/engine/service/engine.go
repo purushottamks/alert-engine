@@ -25,6 +25,7 @@ type Store interface {
 	LastTick(ctx context.Context, symbol string) (repository.Tick, bool, error)
 	Candles(ctx context.Context, symbol, interval string, limit int) ([]repository.Candle, error)
 	States(ctx context.Context, symbol string) (map[int64]repository.RuleState, error)
+	State(ctx context.Context, ruleID int64, symbol string) (repository.RuleState, bool, error)
 }
 
 // Tick is one price observation.
@@ -191,12 +192,12 @@ func (e *Engine) addBinding(ctx context.Context, name string, r *rule.Rule) erro
 	if err := e.load(ctx, s); err != nil {
 		return err
 	}
-	states, err := e.store.States(ctx, name)
+	state, _, err := e.store.State(ctx, r.ID, name)
 	if err != nil {
 		return err
 	}
 	b := &binding{rule: r}
-	s.attach(b, states[r.ID])
+	s.attach(b, state)
 	i, found := slices.BinarySearchFunc(s.rules, r.ID, func(b *binding, id int64) int { return int(b.rule.ID - id) })
 	if !found {
 		s.rules = slices.Insert(s.rules, i, b)
