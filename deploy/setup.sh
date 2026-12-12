@@ -20,7 +20,7 @@ rm -f alertengine.env
 install -m 755 alertengine-linux /usr/local/bin/alertengine.new
 mv /usr/local/bin/alertengine.new /usr/local/bin/alertengine
 install -m 644 alertengine.service /etc/systemd/system/alertengine.service
-printf '%s {\n\treverse_proxy localhost:8080\n}\n' "$host" > /etc/caddy/Caddyfile
+printf '%s {\n\treverse_proxy localhost:8080 {\n\t\tlb_try_duration 10s\n\t}\n}\n' "$host" > /etc/caddy/Caddyfile
 
 systemctl daemon-reload
 systemctl enable -q alertengine caddy

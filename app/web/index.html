@@ -19,13 +19,19 @@ ul{list-style:none;padding:0;margin:0;max-height:60vh;overflow:auto}
 li{border-top:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:8px}
 small{opacity:.65;display:block}
 #error{color:#dc2626;min-height:1.4em}
+.chip{padding:2px 8px;border-radius:99px;font-size:13px}
+#preview{font-size:13px;opacity:.75;min-height:1.4em;margin-bottom:8px}
+.actions{display:flex;gap:6px;align-items:flex-start}
+.empty{opacity:.6}
 .new{animation:flash 2s}@keyframes flash{from{background:#2563eb44}}
 </style>
-<header><h1>Market alerts</h1><label>Trader <input id="user" size="14"></label></header>
+<header><h1>Market alerts</h1><div class="row" style="margin:0;align-items:center"><button id="notify" type="button">Notify me</button><label>Trader <input id="user" size="14"></label></div></header>
 <main>
 <section>
   <h2>New alert</h2>
   <div class="row"><input id="symbols" placeholder="Symbols: BTC/USD, EUR/USD" style="flex:1"></div>
+  <div class="row" id="chips"></div>
+  <div class="row" id="templates"><small>Start from:</small></div>
   <div id="conditions"></div>
   <div class="row">
     <button id="add" type="button">+ condition</button>
@@ -33,7 +39,8 @@ small{opacity:.65;display:block}
     <select id="join"><option value="all">all must hold</option><option value="any">any may hold</option></select>
   </div>
   <div class="row"><input id="name" placeholder="Name (optional)" style="flex:1"><button class="go" id="create">Create alert</button></div>
-  <div id="error"></div>
+  <div id="preview"></div>
+  <div id="error" role="alert"></div>
 </section>
 <section><h2>Active rules</h2><ul id="rules"></ul></section>
 <section><h2>Fired</h2><ul id="alerts"></ul></section>
@@ -72,12 +79,52 @@ function operandEditor(withValue) {
   return box;
 }
 
-function addCondition() {
+function addCondition(preset) {
   const left = operandEditor(false), op = select(operators), right = operandEditor(true);
   const row = el("div", {className: "row"}, left, op, right,
     el("button", {type: "button", textContent: "×", title: "Remove", onclick: () => row.remove()}));
   row.read = () => ({left: left.read(), op: op.value, right: right.read()});
+  if (preset) preset(left, op, right);
   $("conditions").append(row);
+}
+
+// Fills one operand editor: kind, then the number or the interval and period.
+function setOperand(box, kind, a, b) {
+  const [select_, value, interval, period] = box.children;
+  select_.value = kind;
+  select_.onchange();
+  if (kind === "value") value.value = a ?? "";
+  else if (kind !== "price") { interval.value = a; period.value = b ?? ""; }
+}
+
+const templates = {
+  "Price breakout": [["price", "crosses_above", "value"]],
+  "Oversold (RSI)": [["rsi", "lt", "value", 30]],
+  "Trend cross": [["price", "crosses_above", "sma"]],
+  "Big move": [["roc", "gt", "value", 1]],
+};
+
+function apply(rows) {
+  $("conditions").replaceChildren();
+  for (const [left, op, right, number] of rows) addCondition((l, o, r) => {
+    setOperand(l, left, "5min", left === "rsi" ? 14 : left === "roc" ? 12 : "");
+    o.value = op;
+    if (right === "value") setOperand(r, "value", number);
+    else setOperand(r, right, "5min", 20);
+  });
+  preview();
+}
+
+function draft() {
+  const parts = [...$("conditions").children].map(row => row.read());
+  return parts.length === 1 ? parts[0] : {[$("join").value]: parts};
+}
+const symbolList = () => $("symbols").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
+
+function preview() {
+  const symbols = symbolList();
+  $("preview").textContent = symbols.length && $("conditions").children.length ?
+    `Alert me on ${symbols.join(", ")} when ${describe(draft())}` : "";
 }
 
 const base = () => "users/" + encodeURIComponent($("user").value || "demo");
@@ -98,6 +145,20 @@ async function call(path, options) {
   return body;
 }
 
+const results = new Map();
+// Only price and daily data have a daily history to replay.
+const backtestable = node => node.news ? false : node.all || node.any ? (node.all || node.any).every(backtestable) :
+  [node.left, node.right].every(o => !o.indicator || o.indicator.interval === "1day");
+
+async function backtest(rule) {
+  try {
+    const {alerts} = await call(`${base()}/rules/${rule.rule_id}/backtest?days=30`);
+    results.set(rule.rule_id, `${alerts.length} in 30d`);
+    $("error").textContent = alerts.length ? "Would have fired: " + alerts.slice(-8).map(a => `${a.symbol} ${a.triggered_at}`).join(", ") : "Would not have fired in the last 30 days.";
+  } catch (e) { $("error").textContent = e.message; }
+  refresh();
+}
+
 let seen = null;
 async function refresh() {
   try {
@@ -105,7 +166,13 @@ async function refresh() {
     const names = new Map(rules.map(r => [r.rule_id, r.name || describe(r.condition)]));
     $("rules").replaceChildren(...rules.reverse().map(r => el("li", {},
       el("span", {}, names.get(r.rule_id), el("small", {textContent: `${r.symbols.join(", ")} · ${describe(r.condition)}`})),
-      el("button", {textContent: "Delete", onclick: async () => { await call(`${base()}/rules/${r.rule_id}`, {method: "DELETE"}); refresh(); }}))));
+      el("span", {className: "actions"},
+        ...(backtestable(r.condition) ? [el("button", {textContent: results.get(r.rule_id) ?? "Test 30d", onclick: () => backtest(r)})] : []),
+        el("button", {textContent: "Delete", onclick: async () => { await call(`${base()}/rules/${r.rule_id}`, {method: "DELETE"}); refresh(); }})))));
+    if (!rules.length) $("rules").append(el("li", {className: "empty"}, "No rules yet. Pick a template to start."));
+    if (seen && Notification?.permission === "granted")
+      for (const a of alerts.filter(a => !seen.has(a.alert_id)).slice(-3))
+        new Notification(`${a.symbol}: ${names.get(a.rule_id) || "alert"}`);
     $("alerts").replaceChildren(...alerts.slice(-100).reverse().map(a => el("li",
       {className: seen && !seen.has(a.alert_id) ? "new" : ""},
       el("span", {}, `${a.symbol} · ${names.get(a.rule_id) || "deleted rule"}`,
@@ -115,7 +182,7 @@ async function refresh() {
   } catch (e) { $("error").textContent = e.message; }
 }
 
-$("add").onclick = addCondition;
+$("add").onclick = () => { addCondition(); preview(); };
 $("news").onclick = () => {
   const contains = el("input", {placeholder: "containing (optional)"});
   const row = el("div", {className: "row"}, "Alert on fresh news ", contains,
@@ -125,18 +192,27 @@ $("news").onclick = () => {
 };
 $("create").onclick = async () => {
   $("error").textContent = "";
-  const parts = [...$("conditions").children].map(row => row.read());
   try {
     await call(base() + "/rules", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
       name: $("name").value,
-      symbols: $("symbols").value.split(",").map(s => s.trim()).filter(Boolean),
-      condition: parts.length === 1 ? parts[0] : {[$("join").value]: parts},
+      symbols: symbolList(),
+      condition: draft(),
     })});
     refresh();
   } catch (e) { $("error").textContent = e.message; }
 };
 $("user").value = localStorage.user || "demo";
 $("user").onchange = () => { localStorage.user = $("user").value; seen = null; refresh(); };
+for (const symbol of ["BTC/USD", "ETH/USD", "EUR/USD", "GBP/USD", "AAPL"])
+  $("chips").append(el("button", {type: "button", className: "chip", textContent: symbol, onclick: () => {
+    const list = symbolList();
+    $("symbols").value = (list.includes(symbol) ? list.filter(s => s !== symbol) : [...list, symbol]).join(", ");
+    preview();
+  }}));
+for (const [name, rows] of Object.entries(templates))
+  $("templates").append(el("button", {type: "button", className: "chip", textContent: name, onclick: () => apply(rows)}));
+$("notify").onclick = () => Notification?.requestPermission();
+document.querySelector("section").addEventListener("input", preview);
 addCondition();
 (async function loop() { await refresh(); setTimeout(loop, 1000); })();
 </script>

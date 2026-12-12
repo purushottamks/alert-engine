@@ -21,7 +21,27 @@ UI at `/`, API description at `/openapi.json`. Settings: `ADDR`, `DB_PATH`, `TWE
 
 ## Levels
 
-Implemented, **not yet verified against live data**: daily rules and backtest, stream, restart, stream indicators, fundamentals. Not implemented: news alerts.
+| Level | State | Evidence |
+| --- | --- | --- |
+| 1 Daily data | done | public evals: validation 8/8, CRUD 5/5, daily 13/13 |
+| 2 Stream | done | public evals: stream 9/9 |
+| 3 Restart | done | public evals: restart 3/3, run right after `kill -9` |
+| 4 Stream indicators | done | sma, ema, rsi, roc, macd, bbands compared with the API on 1min BTC/USD and EUR/USD candles: largest difference 0.022% |
+| 5 Stream at scale | done | load test below |
+| 6 Fundamentals | done | public evals: fundamentals 3/3 |
+| 7 Credit limit at scale | implemented | caching, merged requests and a per-minute limiter; not load tested against the real limit |
+| 8 News and earnings | done | earnings through `field`; news rules `{"news": {}}` or `{"news": {"contains": "..."}}`, unit tested |
+| 9 UI | done | `/` |
+
+## Measurements
+
+`go test -v -run TestLoad ./app/engine/service` on the production server (2 vCPU): 5,000 rules of 300 users on 500 symbols, 114,000 ticks/s, p50 1.4 us, p99 95 us, max 30 ms per tick, 6 MB heap.
+
+The live feed stamps prices with the start of the minute, and `triggered_at` is that stamp. So `detected_at - triggered_at` on live data shows up to 60 s that is not engine delay.
+
+## News alerts
+
+A news rule alerts once for every press release published after the rule was created, for each of its symbols. Releases are polled every 5 minutes, and the release ID is part of the alert's unique key.
 
 ## One evaluator
 
